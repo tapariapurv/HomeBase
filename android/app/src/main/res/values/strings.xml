@@ -1,1 +1,7 @@
-<resources><string name="widget_desc">Today\'s meals and open tasks</string></resources>
+<resources>
+    <string name="widget_desc">Today\'s meals and open tasks</string>
+    <string name="sc_groceries">Groceries</string>
+    <string name="sc_tasks">Tasks</string>
+    <string name="sc_meals">Meals</string>
+    <string name="sc_bills">Bills</string>
+</resources>

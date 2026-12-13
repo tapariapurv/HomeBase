@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcuts (long-press icon; also usable in Bixby Routines / Quick Commands) and
+     App Actions capabilities for Google Assistant / Gemini ("Hey Google, add milk on HomeBase"). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="groceries" android:enabled="true" android:icon="@android:drawable/ic_menu_agenda" android:shortcutShortLabel="@string/sc_groceries">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity" android:data="homebase://open?list=groceries" />
+    </shortcut>
+    <shortcut android:shortcutId="tasks" android:enabled="true" android:icon="@android:drawable/ic_menu_my_calendar" android:shortcutShortLabel="@string/sc_tasks">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity" android:data="homebase://open?list=tasks" />
+    </shortcut>
+    <shortcut android:shortcutId="meals" android:enabled="true" android:icon="@android:drawable/ic_menu_today" android:shortcutShortLabel="@string/sc_meals">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity" android:data="homebase://open?list=meals" />
+    </shortcut>
+    <shortcut android:shortcutId="bills" android:enabled="true" android:icon="@android:drawable/ic_menu_info_details" android:shortcutShortLabel="@string/sc_bills">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity" android:data="homebase://open?list=bills" />
+    </shortcut>
+
+    <!-- "Hey Google, open groceries on HomeBase" -->
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity">
+            <url-template android:value="homebase://open{?list}" />
+            <parameter android:name="feature" android:key="list" />
+        </intent>
+    </capability>
+    <!-- "Hey Google, add milk to my list on HomeBase" -->
+    <capability android:name="actions.intent.CREATE_THING">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity">
+            <url-template android:value="homebase://add{?text}" />
+            <parameter android:name="thing.name" android:key="text" />
+        </intent>
+    </capability>
+    <!-- "Hey Google, show my bills on HomeBase" -->
+    <capability android:name="actions.intent.GET_THING">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.purvt.homebase" android:targetClass="com.purvt.homebase.MainActivity">
+            <url-template android:value="homebase://open{?list}" />
+            <parameter android:name="thing.name" android:key="list" />
+        </intent>
+    </capability>
+</shortcuts>

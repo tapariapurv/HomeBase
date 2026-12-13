@@ -21,14 +21,46 @@ enum MealSlot: String, AppEnum {
     ]
 }
 
+/// One place that sets Firebase up, for the app and for Siri runs (which can start the app in the background).
+enum FB {
+    static func setup() {
+        guard FirebaseApp.app() == nil else { return }
+        FirebaseApp.configure()
+        let s = Firestore.firestore().settings
+        s.cacheSettings = PersistentCacheSettings(sizeBytes: NSNumber(value: FirestoreCacheSizeUnlimited)) // offline-first, never evict
+        #if DEBUG
+        // `-useEmulator YES` (or `defaults write com.purvt.HomeBase useEmulator -bool YES`): local Firebase emulators, for testing.
+        if UserDefaults.standard.bool(forKey: "useEmulator") {
+            s.host = "127.0.0.1:8080"; s.isSSLEnabled = false
+            Auth.auth().useEmulator(withHost: "127.0.0.1", port: 9099)
+        }
+        #endif
+        Firestore.firestore().settings = s
+    }
+}
+
 enum Backend {
+    /// Household id is cached per user so Siri works instantly and offline.
     static func household() async throws -> DocumentReference {
-        if FirebaseApp.app() == nil { FirebaseApp.configure() }
+        FB.setup()
         guard let uid = Auth.auth().currentUser?.uid else { throw AppError(errorDescription: "Open HomeBase and sign in first.") }
-        let db = Firestore.firestore()
-        guard let hid = try await db.collection("users").document(uid).getDocument().data()?["householdId"] as? String
-        else { throw AppError(errorDescription: "Open HomeBase and set up your household first.") }
+        let db = Firestore.firestore(), key = "hid." + uid
+        var hid = UserDefaults.standard.string(forKey: key)
+        if hid == nil {
+            hid = try await db.collection("users").document(uid).getDocument().data()?["householdId"] as? String
+            UserDefaults.standard.set(hid, forKey: key)
+        }
+        guard let hid else { throw AppError(errorDescription: "Open HomeBase and set up your household first.") }
         return db.collection("households").document(hid)
+    }
+    /// Local write, synced in the background: never waits on the network.
+    static func add(_ kind: Kind, _ title: String, date: Date? = nil, amount: Double? = nil, note: String = "") async throws {
+        let item = Item(title: title, note: note, date: date ?? (kind.dateRequired ? .now : nil), amount: amount, by: Auth.auth().currentUser?.uid)
+        try await household().collection(kind.rawValue).document().setData(Firestore.Encoder().encode(item), completion: nil)
+    }
+    static func find(_ kind: Kind, _ title: String) async throws -> (ref: DocumentReference, item: Item)? {
+        let q = title.lowercased(), all = try await open(kind)
+        return all.first { $0.item.title.lowercased() == q } ?? all.first { $0.item.title.lowercased().contains(q) }
     }
     static func open(_ kind: Kind) async throws -> [(ref: DocumentReference, item: Item)] {
         let snap = try await household().collection(kind.rawValue).whereField("done", isEqualTo: false).getDocuments()
@@ -55,10 +87,12 @@ struct AddItemIntent: AppIntent {
         Summary("Add \(\.$title) to \(\.$kind)") { \.$date; \.$amount; \.$note }
     }
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let item = Item(title: title, note: note ?? "", date: date ?? (kind.dateRequired ? .now : nil), amount: amount,
-                        by: Auth.auth().currentUser?.uid)
-        try await Backend.household().collection(kind.rawValue).document().setData(Firestore.Encoder().encode(item))
-        return .result(dialog: "Added \(title) to \(kind.title).")
+        // "milk, eggs and bread" becomes three groceries.
+        let parts = kind == .groceries
+            ? title.replacingOccurrences(of: " and ", with: ",").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            : [title]
+        for p in parts { try await Backend.add(kind, p, date: date, amount: amount, note: note ?? "") }
+        return .result(dialog: "Added \(ListFormatter.localizedString(byJoining: parts)) to \(kind.title).")
     }
 }
 
@@ -81,10 +115,9 @@ struct CompleteItemIntent: AppIntent {
     @Parameter(title: "Item", requestValueDialog: "Which one?") var title: String
     static var parameterSummary: some ParameterSummary { Summary("Check off \(\.$title) in \(\.$kind)") }
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let q = title.lowercased()
-        guard let match = try await Backend.open(kind).first(where: { $0.item.title.lowercased().contains(q) })
+        guard let match = try await Backend.find(kind, title)
         else { return .result(dialog: "I couldn't find \(title) in \(kind.title).") }
-        try await match.ref.updateData(["done": true])
+        match.ref.updateData(["done": true], completion: nil)
         return .result(dialog: "Checked off \(match.item.title).")
     }
 }
@@ -93,7 +126,7 @@ struct ClearBoughtIntent: AppIntent {
     static let title: LocalizedStringResource = "Clear Bought Groceries"
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let snap = try await Backend.household().collection(Kind.groceries.rawValue).whereField("done", isEqualTo: true).getDocuments()
-        for d in snap.documents { try await d.reference.delete() }
+        for d in snap.documents { d.reference.delete(completion: nil) }
         return .result(dialog: "Cleared \(snap.count) bought items.")
     }
 }
@@ -107,7 +140,7 @@ struct SetMealIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Set \(\.$slot) to \(\.$dish)") { \.$day } }
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let d = day ?? .now
-        try await Backend.household().collection("meals").document(dayKey(d)).setData([slot.rawValue: dish], merge: true)
+        try await Backend.household().collection("meals").document(dayKey(d)).setData([slot.rawValue: dish], merge: true, completion: nil)
         return .result(dialog: "\(slot.rawValue.capitalized) on \(d.formatted(.dateTime.weekday(.wide))) is \(dish).")
     }
 }
@@ -155,6 +188,70 @@ struct TodaySummaryIntent: AppIntent {
     }
 }
 
+struct RemoveItemIntent: AppIntent {
+    static let title: LocalizedStringResource = "Remove Item"
+    static let description = IntentDescription("Delete an item from a HomeBase list by name.")
+    @Parameter(title: "List", default: .groceries) var kind: Kind
+    @Parameter(title: "Item", requestValueDialog: "Which one?") var title: String
+    static var parameterSummary: some ParameterSummary { Summary("Remove \(\.$title) from \(\.$kind)") }
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let match = try await Backend.find(kind, title) else { return .result(dialog: "I couldn't find \(title) in \(kind.title).") }
+        match.ref.delete(completion: nil)
+        return .result(dialog: "Removed \(match.item.title).")
+    }
+}
+
+struct CountIntent: AppIntent {
+    static let title: LocalizedStringResource = "Count Open Items"
+    @Parameter(title: "List", default: .tasks) var kind: Kind
+    static var parameterSummary: some ParameterSummary { Summary("Count open \(\.$kind)") }
+    func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
+        let n = try await Backend.open(kind).count
+        return .result(value: n, dialog: "\(n) open in \(kind.title).")
+    }
+}
+
+struct BillsDueIntent: AppIntent {
+    static let title: LocalizedStringResource = "Unpaid Bills"
+    static let description = IntentDescription("Total of unpaid bills and the next one due.")
+    func perform() async throws -> some IntentResult & ReturnsValue<Double> & ProvidesDialog {
+        let bills = try await Backend.open(.bills).map(\.item), total = bills.reduce(0) { $0 + ($1.amount ?? 0) }
+        guard let next = bills.first else { return .result(value: 0, dialog: "No unpaid bills.") }
+        return .result(value: total, dialog: "\(bills.count) unpaid, \(total.formatted(.currency(code: currency))) total. Next: \(Backend.describe(next)).")
+    }
+}
+
+struct UpcomingIntent: AppIntent {
+    static let title: LocalizedStringResource = "What's Coming Up"
+    static let description = IntentDescription("Events and reminders in the next few days.")
+    @Parameter(title: "Days", default: 7) var days: Int
+    func perform() async throws -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
+        let end = Date.now.addingTimeInterval(Double(days) * 86400)
+        let items = (try await Backend.open(.events) + Backend.open(.reminders)).map(\.item)
+            .filter { ($0.date ?? .distantFuture) < end }.sorted { $0.date! < $1.date! }.map(Backend.describe)
+        return .result(value: items, dialog: IntentDialog(stringLiteral: items.isEmpty ? "Nothing coming up." : items.prefix(8).joined(separator: "\n")))
+    }
+}
+
+struct InviteCodeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Household Invite Code"
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let code = try await Backend.household().getDocument().data()?["joinCode"] as? String ?? ""
+        return .result(value: code, dialog: "Your invite code is \(code.map(String.init).joined(separator: " ")).")
+    }
+}
+
+/// Lets Siri / Shortcuts jump straight to a list.
+@MainActor final class AppNav: ObservableObject { static let shared = AppNav(); @Published var open: Kind? }
+
+struct OpenListIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open List"
+    static let openAppWhenRun = true
+    @Parameter(title: "List", default: .groceries) var kind: Kind
+    static var parameterSummary: some ParameterSummary { Summary("Open \(\.$kind)") }
+    @MainActor func perform() async throws -> some IntentResult { AppNav.shared.open = kind; return .result() }
+}
+
 struct HomeBaseShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AddItemIntent(), phrases: [
@@ -189,8 +286,42 @@ struct HomeBaseShortcuts: AppShortcutsProvider {
             "My day in \(.applicationName)",
             "\(.applicationName) summary",
         ])
-        AppShortcut(intent: ClearBoughtIntent(), phrases: [
-            "Clear bought groceries in \(.applicationName)",
+        AppShortcut(intent: OpenListIntent(), phrases: [
+            "Open \(\.$kind) in \(.applicationName)",
+            "Show \(\.$kind) list in \(.applicationName)",
+        ])
+        AppShortcut(intent: BillsDueIntent(), phrases: [
+            "What bills are due in \(.applicationName)",
+            "Unpaid bills in \(.applicationName)",
         ])
     }
 }
+
+#if DEBUG
+/// `-intentSelfTest`: runs every Siri action's perform() and logs what Siri would say. Use with the emulator.
+enum IntentSelfTest {
+    static func run() async {
+        func say<T: AppIntent>(_ i: T) async {
+            do {
+                let r = try await i.perform()
+                NSLog("INTENT %@ -> %@", String(describing: T.self), String(describing: Mirror(reflecting: r).descendant("dialog") ?? r))
+            } catch { NSLog("INTENT %@ FAILED %@", String(describing: T.self), error.localizedDescription) }
+        }
+        var add = AddItemIntent(); add.kind = .groceries; add.title = "milk, apples and rice"; await say(add)
+        var bill = AddItemIntent(); bill.kind = .bills; bill.title = "Electricity"; bill.amount = 42.5; await say(bill)
+        var list = ListItemsIntent(); list.kind = .groceries; await say(list)
+        var done = CompleteItemIntent(); done.kind = .groceries; done.title = "eggs"; await say(done)
+        var rm = RemoveItemIntent(); rm.kind = .groceries; rm.title = "bread"; await say(rm)
+        var count = CountIntent(); count.kind = .groceries; await say(count)
+        await say(BillsDueIntent())
+        var meal = SetMealIntent(); meal.slot = .lunch; meal.dish = "Rajma chawal"; await say(meal)
+        await say(GetMealsIntent())
+        await say(DinnerTonightIntent())
+        await say(TodaySummaryIntent())
+        var up = UpcomingIntent(); up.days = 7; await say(up)
+        await say(InviteCodeIntent())
+        await say(ClearBoughtIntent())
+        NSLog("INTENT DONE")
+    }
+}
+#endif

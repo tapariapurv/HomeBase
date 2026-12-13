@@ -12,3 +12,4 @@ android/local.properties
 android/app/google-services.json
 .firebase
 .vercel
+*-debug.log

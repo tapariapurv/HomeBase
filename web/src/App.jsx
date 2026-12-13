@@ -81,12 +81,13 @@ function useHash() {
 
 export default function App() {
   const [user, setUser] = useState(undefined);
+  useHash(); // re-render on #signin / #signup
   useEffect(() => onAuthStateChanged(auth, setUser), []);
   const profile = useDoc(user ? `users/${user.uid}` : null);
   const hid = profile?.householdId;
   useEffect(() => { if (hid) enablePush(user.uid); }, [hid, user]);
   if (user === undefined || (user && profile === undefined)) return <div className="splash"><span className="logo"><Icon n="home" /></span></div>;
-  if (!user) return <Auth />;
+  if (!user) return location.hash === "#signin" || location.hash === "#signup" ? <Auth key={location.hash} /> : <Landing />;
   if (!hid) return <Onboarding user={user} />;
   return <Main key={hid} hid={hid} />;
 }
@@ -122,13 +123,13 @@ function AuthShell({ children }) {
 }
 
 function Auth() {
-  const [mode, setMode] = useState("in"), [email, setEmail] = useState(""), [pw, setPw] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState(location.hash === "#signup" ? "up" : "in"), [email, setEmail] = useState(""), [pw, setPw] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
   const run = async (f) => { setBusy(true); setMsg(""); try { await f(); } catch (e) { setMsg(e.message.replace("Firebase: ", "")); } setBusy(false); };
   const submit = (e) => { e.preventDefault(); run(() => (mode === "in" ? signInWithEmailAndPassword : createUserWithEmailAndPassword)(auth, email, pw)); };
   return (
     <AuthShell>
       <form className="auth-form" onSubmit={submit}>
-        <span className="logo m-only"><Icon n="home" /></span>
+        <a href="#" className="logo m-only" aria-label="HomeBase home"><Icon n="home" /></a>
         <h2>{mode === "in" ? "Welcome back" : "Create your account"}</h2>
         <p className="muted">{mode === "in" ? "Sign in to your HomeBase." : "Use the household email to share its data, or your own and join with a code."}</p>
         <div className="seg" role="tablist">
@@ -155,11 +156,12 @@ function Onboarding({ user }) {
     const ref = doc(collection(db, "households")), b = writeBatch(db);
     b.set(ref, { name, ownerUid: user.uid, ownerEmail: user.email, joinCode, members: [user.uid] });
     b.set(doc(db, "users", user.uid), { householdId: ref.id });
+    localStorage.setItem("hb-welcome", "owner");
     await b.commit();
   }); };
   const join = (e) => { e.preventDefault(); run(async () => {
     if (!sent) { await backend({ action: "requestJoin", code: clean() }); setSent(true); }
-    else await backend({ action: "confirmJoin", code: clean(), otp });
+    else { localStorage.setItem("hb-welcome", "member"); await backend({ action: "confirmJoin", code: clean(), otp }); }
   }); };
   return (
     <AuthShell>
@@ -186,6 +188,109 @@ function Onboarding({ user }) {
   );
 }
 
+function useOnline() {
+  const [on, setOn] = useState(navigator.onLine);
+  useEffect(() => { const f = () => setOn(navigator.onLine); addEventListener("online", f); addEventListener("offline", f); return () => { removeEventListener("online", f); removeEventListener("offline", f); }; }, []);
+  return on;
+}
+
+/* ---------- Landing ---------- */
+
+const PERKS = [
+  ["meal", MEAL_C, "Meals, planned", "Set breakfast, lunch and dinner for the week. Everyone sees what's cooking."],
+  ["cart", K.groceries.c, "One grocery list", "Add it in the kitchen, tick it off in the store. Bought items tuck away."],
+  ["check", K.tasks.c, "Tasks & reminders", "Chores, errands and nudges with due times and push alerts for everyone."],
+  ["card", K.bills.c, "Bills on time", "Amounts, due dates and an unpaid total so nothing slips."],
+  ["cal", K.events.c, "Family calendar", "Practices, dinners and appointments in one shared week view."],
+  ["note", K.notes.c, "Shared notes", "Wi-Fi passwords, gift ideas, paint colours. The stuff you always look for."],
+];
+const VOICE = [
+  ["Siri & Shortcuts", "“Hey Siri, add milk to Groceries in HomeBase”"],
+  ["Google Assistant & Gemini", "“Hey Google, open Groceries in HomeBase”"],
+  ["Bixby & Routines", "Run any HomeBase shortcut from Quick Commands"],
+];
+
+function Landing() {
+  return (
+    <div className="lp">
+      <header className="lp-nav">
+        <a href="#" className="lp-brand"><span className="logo"><Icon n="home" s={16} /></span>HomeBase</a>
+        <nav><a className="btn ghost" href="#signin">Sign in</a><a className="btn primary" href="#signup">Get started</a></nav>
+      </header>
+      <section className="lp-hero">
+        <div className="lp-copy">
+          <p className="eyebrow">For the whole household</p>
+          <h1>Your home,<br />in sync.</h1>
+          <p className="lp-lede">Meals, groceries, tasks, bills and the family calendar, shared live between everyone you live with. Free, and it works offline.</p>
+          <div className="lp-cta"><a className="btn primary lg" href="#signup">Create your household</a><a className="btn lg" href="#signin">I have an account</a></div>
+          <p className="muted lp-small">iPhone · iPad · Apple Watch · Android · Web</p>
+        </div>
+        <div className="lp-shots" aria-hidden="true">
+          <img className="lp-tablet" src="/shot-tablet.jpg" alt="" width="1314" height="924" />
+          <img className="lp-phone" src="/shot-phone.jpg" alt="" width="700" height="1018" />
+        </div>
+      </section>
+      <section className="lp-sec">
+        <h2>One place for the running of a home</h2>
+        <div className="lp-grid">{PERKS.map(([i, c, t, d]) => (
+          <article key={t} className="card lp-perk"><Chip n={i} c={c} /><h3>{t}</h3><p className="muted">{d}</p></article>
+        ))}</div>
+      </section>
+      <section className="lp-sec lp-split">
+        <div><h2>Instant sync. Even offline.</h2><p className="muted">Changes land on every device in about a second. No signal in the store? Keep ticking things off; HomeBase catches up when you're back online.</p></div>
+        <div><h2>Just ask</h2><ul className="lp-voice">{VOICE.map(([t, d]) => <li key={t}><b>{t}</b><span className="muted">{d}</span></li>)}</ul></div>
+      </section>
+      <section className="lp-sec lp-steps">
+        <h2>Set up in a minute</h2>
+        <ol>
+          <li><b>Create an account</b><span className="muted">Email and password. That's it.</span></li>
+          <li><b>Start your household</b><span className="muted">Name it and get an 8-character invite code.</span></li>
+          <li><b>Invite your family</b><span className="muted">They enter the code; you confirm with a one-time code by email.</span></li>
+        </ol>
+        <a className="btn primary lg" href="#signup">Get started, it's free</a>
+      </section>
+      <footer className="lp-foot muted">HomeBase · Made for families</footer>
+    </div>
+  );
+}
+
+function Welcome({ house, owner, done }) {
+  const [step, setStep] = useState(0), [push, setPush] = useState(typeof Notification !== "undefined" ? Notification.permission : "denied");
+  const steps = [
+    owner ? ["home", "var(--accent)", `${house.name} is ready`, <>
+      <p className="muted">Invite the people you live with. They sign up, enter this code, and you confirm with a code we email you.</p>
+      <div className="code">{house.joinCode}</div>
+      <div className="actions">
+        <button className="btn" onClick={() => navigator.clipboard.writeText(house.joinCode)}><Icon n="copy" s={18} />Copy code</button>
+        {navigator.share && <button className="btn" onClick={() => navigator.share({ text: `Join our HomeBase household with code ${house.joinCode}` })}><Icon n="share" s={18} />Share</button>}
+      </div></>]
+      : ["home", "var(--accent)", `Welcome to ${house.name}`, <p className="muted">You're in. Everything the household adds shows up here instantly, on all your devices.</p>],
+    ["bell", K.reminders.c, "Stay in the loop", <>
+      <p className="muted">Get a heads-up when someone adds a task, a reminder is due, or a bill needs paying.</p>
+      {push === "granted" ? <p className="note-msg">Notifications are on.</p>
+        : <button className="btn primary" disabled={push === "denied"} onClick={async () => { await enablePush(auth.currentUser.uid); setPush(Notification.permission); }}>{push === "denied" ? "Blocked in browser settings" : "Turn on notifications"}</button>}
+    </>],
+    ["grid", K.tasks.c, "HomeBase everywhere", <ul className="lp-voice">
+      <li><b>Install this web app</b><span className="muted">Use your browser's “Add to Home Screen” or “Install app”.</span></li>
+      <li><b>Phone, tablet and watch apps</b><span className="muted">Sign in with the same email and you're synced.</span></li>
+      <li><b>Voice</b><span className="muted">“Hey Siri, add milk to Groceries in HomeBase”, or use the HomeBase shortcuts with Google Assistant and Bixby.</span></li>
+    </ul>],
+  ];
+  const [i, c, t, body] = steps[step], last = step === steps.length - 1;
+  return (
+    <div className="scrim center" role="dialog" aria-modal="true" aria-label={t}>
+      <div className="sheet welcome">
+        <Chip n={i} c={c} /><h2>{t}</h2>{body}
+        <div className="welcome-foot">
+          <span className="dots">{steps.map((_, n) => <i key={n} className={n === step ? "on" : ""} />)}</span>
+          {!last && <button className="btn ghost" onClick={done}>Skip</button>}
+          <button className="btn primary" onClick={() => (last ? done() : setStep(step + 1))}>{last ? "Open HomeBase" : "Next"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- App shell ---------- */
 
 function Main({ hid }) {
@@ -197,9 +302,12 @@ function Main({ hid }) {
       <Chip n={n} c={c} s="sm" /><span className="grow">{label}</span>{n2 ? <em>{n2}</em> : null}
     </button>
   );
-  const kind = K[route];
+  const kind = K[route], online = useOnline();
+  const [welcome, setWelcome] = useState(() => localStorage.getItem("hb-welcome"));
   return (
     <div className="app">
+      {!online && <div className="offline" role="status">Offline. Changes are saved on this device and sync when you're back.</div>}
+      {welcome && house && <Welcome house={house} owner={welcome === "owner"} done={() => { localStorage.removeItem("hb-welcome"); setWelcome(null); }} />}
       <aside className="side">
         <div className="brand"><span className="logo"><Icon n="home" s={16} /></span><b>{house?.name ?? "HomeBase"}</b></div>
         <Nav r="today" n="sun" c="var(--accent)" label="Today" />

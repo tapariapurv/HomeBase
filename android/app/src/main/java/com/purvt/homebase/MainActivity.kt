@@ -142,9 +142,35 @@ class Store(val hid: String, val ctx: Context) {
     fun setMeal(key: String, slot: String, v: String) = root.collection("meals").document(key).set(mapOf(slot to v), SetOptions.merge())
 }
 
+/** Pending deep link from Assistant/Gemini, Bixby routines, app shortcuts or the share sheet. */
+val Link = mutableStateOf<android.net.Uri?>(null)
+
+/** homebase://add?kind=groceries&text=milk, homebase://open?list=bills; shared text becomes groceries. */
+fun linkFrom(i: Intent?): android.net.Uri? = when (i?.action) {
+    Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { android.net.Uri.parse("homebase://add?kind=groceries").buildUpon().appendQueryParameter("text", it).build() }
+    Intent.ACTION_VIEW -> i.data
+    else -> null
+}
+
+/** "Groceries", "grocery list", "bills" -> Kind. */
+fun kindOf(s: String?): Kind? = s?.lowercase()?.let { q -> Kind.entries.firstOrNull { q.take(4) == it.name.take(4) || q.take(4) == it.title.lowercase().take(4) } }
+
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); linkFrom(intent)?.let { Link.value = it } }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { // offline-first: keep everything on device, sync in the background
+            db.firestoreSettings = com.google.firebase.firestore.FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(com.google.firebase.firestore.PersistentCacheSettings.newBuilder()
+                    .setSizeBytes(com.google.firebase.firestore.FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED).build()).build()
+        }
+        // Debug builds only: `adb shell am start -n com.purvt.homebase/.MainActivity --ez useEmulator true` uses local Firebase emulators.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            val p = getSharedPreferences("hb", MODE_PRIVATE)
+            if (intent.hasExtra("useEmulator")) p.edit().putBoolean("useEmulator", intent.getBooleanExtra("useEmulator", false)).commit()
+            if (p.getBoolean("useEmulator", false)) runCatching { db.useEmulator("10.0.2.2", 8080); auth.useEmulator("10.0.2.2", 9099) }
+        }
+        linkFrom(intent)?.let { Link.value = it }
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         setContent { HomeTheme { Surface(color = MaterialTheme.colorScheme.background) { Root() } } }
@@ -302,6 +328,7 @@ fun AuthScreen() {
 
 @Composable
 fun Onboarding() {
+    val ctx = LocalContext.current
     var name by remember { mutableStateOf("Our Home") }
     var code by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
@@ -326,6 +353,7 @@ fun Onboarding() {
                     db.batch().set(ref, mapOf("name" to name, "ownerUid" to u.uid, "ownerEmail" to u.email, "members" to listOf(u.uid),
                         "joinCode" to (1..8).map { a.random() }.joinToString("")))
                         .set(db.collection("users").document(u.uid), mapOf("householdId" to ref.id)).commit().await()
+                    welcome(ctx, true)
                 }
             }, enabled = name.isNotBlank()) { Text("Create household") }
         }
@@ -344,7 +372,7 @@ fun Onboarding() {
                 OutlinedTextField(otp, { otp = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("6-digit code") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 Spacer(Modifier.height(10.dp))
-                Button({ run { backend(mapOf("action" to "confirmJoin", "code" to code.trim(), "otp" to otp)) } }, enabled = otp.length == 6) { Text("Join") }
+                Button({ run { backend(mapOf("action" to "confirmJoin", "code" to code.trim(), "otp" to otp)); welcome(ctx, true) } }, enabled = otp.length == 6) { Text("Join") }
             }
         }
         if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error)
@@ -362,6 +390,24 @@ fun MainScreen(hid: String) {
     var route by rememberSaveable { mutableStateOf("today") }
     val kind = Kind.entries.firstOrNull { it.name == route }
     BackHandler(route != "today") { route = if (kind != null) "lists" else "today" }
+    val link = Link.value
+    LaunchedEffect(link) {
+        val u = link ?: return@LaunchedEffect
+        Link.value = null
+        val k = kindOf(u.getQueryParameter("kind") ?: u.getQueryParameter("list"))
+        when (u.host) {
+            "add" -> {
+                val kk = k ?: Kind.groceries
+                val text = u.getQueryParameter("text").orEmpty()
+                val parts = if (kk == Kind.groceries) text.split(",", "\n", " and ").map { it.trim().trimStart('-', '•', '*').trim() }.filter { it.isNotEmpty() } else listOf(text.trim())
+                parts.filter { it.isNotEmpty() }.forEach { store.save(kk, Item(title = it, date = if (kk.dateRequired) Timestamp.now() else null)) }
+                if (parts.isNotEmpty()) android.widget.Toast.makeText(ctx, "Added ${parts.joinToString()} to ${kk.title}", android.widget.Toast.LENGTH_SHORT).show()
+                route = kk.name
+            }
+            "open" -> route = k?.name ?: (u.getQueryParameter("list")?.lowercase()?.takeIf { it in listOf("today", "meals", "home") } ?: "today")
+        }
+    }
+    if (isWelcome(ctx)) WelcomeDialog(store) { welcome(ctx, false) }
     val tabs = listOf(Triple("today", "Today", Icons.Filled.Home), Triple("meals", "Meals", Icons.Filled.Favorite),
         Triple("lists", "Lists", Icons.AutoMirrored.Filled.List), Triple("home", "Household", Icons.Filled.Settings))
     fun sel(r: String) = route == r || (r == "lists" && kind != null)
@@ -640,6 +686,31 @@ fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete:
             }) { Text(if (step == 0) "Next" else "Done") }
         }, text = { if (step == 0) DatePicker(ds, showModeToggle = false, title = null, headline = null) else TimePicker(ts) })
     }
+}
+
+/* ---------- Welcome (once, after creating or joining) ---------- */
+
+fun welcome(ctx: Context, on: Boolean) = ctx.getSharedPreferences("hb", Context.MODE_PRIVATE).edit().putBoolean("welcome", on).apply()
+fun isWelcome(ctx: Context) = ctx.getSharedPreferences("hb", Context.MODE_PRIVATE).getBoolean("welcome", false)
+
+@Composable
+fun WelcomeDialog(s: Store, done: () -> Unit) {
+    var shown by remember { mutableStateOf(true) }
+    if (!shown) return
+    val h = s.house ?: return
+    val owner = h["ownerEmail"] == auth.currentUser?.email
+    AlertDialog(onDismissRequest = {}, confirmButton = { Button({ shown = false; done() }) { Text("Start using HomeBase") } },
+        title = { Text(if (owner) "${h["name"]} is ready" else "You're in") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (owner) {
+                    Text("Invite the people you live with with this code:")
+                    Text(h["joinCode"] as? String ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+                }
+                Text("Say “Hey Google, open groceries on HomeBase”, long-press the app icon for shortcuts, share any text to HomeBase to add it to Groceries, and add the Today widget.")
+                Text("Samsung: Bixby Routines and Quick Commands can open any HomeBase shortcut.", color = MaterialTheme.colorScheme.outline)
+            }
+        })
 }
 
 /* ---------- Household ---------- */

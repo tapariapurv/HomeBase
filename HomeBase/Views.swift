@@ -129,8 +129,16 @@ struct MainView: View {
     @EnvironmentObject var session: Session
     @Environment(\.horizontalSizeClass) private var size
     @State private var route: Route? = .today
+    @ObservedObject private var nav = AppNav.shared
     init(hid: String) { _store = StateObject(wrappedValue: Store(hid)) }
     var body: some View {
+        content
+            .onChange(of: nav.open) { k in if let k, size != .compact { route = .list(k); nav.open = nil } }
+            .sheet(item: Binding(get: { size == .compact ? nav.open : nil }, set: { nav.open = $0 })) { k in
+                NavigationStack { ItemsView(kind: k, live: store[k]).toolbar { Button("Done") { nav.open = nil } } }
+            }
+    }
+    @ViewBuilder var content: some View {
         if size == .compact {
             TabView {
                 NavigationStack { TodayView(store: store) }.tabItem { Label("Today", systemImage: "sun.max") }

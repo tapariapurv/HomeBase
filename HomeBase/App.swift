@@ -1,4 +1,5 @@
 import SwiftUI
+import AppIntents
 import FirebaseCore
 import FirebaseAuth
 import FirebaseFirestore
@@ -11,9 +12,12 @@ import WatchConnectivity
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     let configured = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
     init() {
-        if configured { FirebaseApp.configure() }
+        if configured { FB.setup() }
         #if !targetEnvironment(macCatalyst)
         PhoneLink.shared.start()
+        #endif
+        #if DEBUG
+        if CommandLine.arguments.contains("-intentSelfTest") { Task { await IntentSelfTest.run() } }
         #endif
     }
     var body: some Scene {
@@ -56,6 +60,7 @@ final class Session: ObservableObject {
             if hid != householdId {
                 if hid != nil { PushToken.save() }
                 householdId = hid; household = nil; hhReg?.remove()
+                UserDefaults.standard.set(hid, forKey: "hid." + (user?.uid ?? ""))
                 if let hid {
                     hhReg = db.collection("households").document(hid).addSnapshotListener { [weak self] s, _ in
                         self?.household = try? s?.data(as: Household.self)
@@ -74,12 +79,15 @@ final class Session: ObservableObject {
         batch.setData(["name": name, "ownerUid": user.uid, "ownerEmail": user.email ?? "",
                        "joinCode": code, "members": [user.uid]], forDocument: ref)
         batch.setData(["householdId": ref.documentID], forDocument: db.collection("users").document(user.uid))
+        UserDefaults.standard.set(true, forKey: "welcome")
         try await batch.commit()
     }
 
     // Join flow runs on the free Apps Script backend (backend/Code.js): requestJoin emails an OTP to the owner, confirmJoin verifies it.
     func requestJoin(code: String) async throws { try await join(["action": "requestJoin", "code": code]) }
-    func confirmJoin(code: String, otp: String) async throws { try await join(["action": "confirmJoin", "code": code, "otp": otp]) }
+    func confirmJoin(code: String, otp: String) async throws {
+        try await join(["action": "confirmJoin", "code": code, "otp": otp]); UserDefaults.standard.set(true, forKey: "welcome")
+    }
     private func join(_ body: [String: String]) async throws {
         guard let token = try await Auth.auth().currentUser?.getIDToken() else { return }
         var r = URLRequest(url: URL(string: "https://script.google.com/macros/s/AKfycbyKKbPZ5URuBwyJMM7A3y9dry6wTJuZq9dqZm5JmlwVdSs13pvby6kLBqd90QhS2F-NhQ/exec")!)
@@ -93,11 +101,12 @@ final class Session: ObservableObject {
 
 struct RootView: View {
     @StateObject private var session = Session()
+    @AppStorage("welcome") private var welcome = false
     var body: some View {
         Group {
             if session.loading { ProgressView() }
             else if session.user == nil && session.householdId != "demo" { AuthView() }
-            else if let hid = session.householdId { MainView(hid: hid).id(hid) }
+            else if let hid = session.householdId { MainView(hid: hid).id(hid).sheet(isPresented: $welcome) { WelcomeView() } }
             else { OnboardingView() }
         }
         .environmentObject(session)
@@ -199,6 +208,53 @@ struct OnboardingView: View {
     }
     func run(_ f: @escaping () async throws -> Void) {
         Task { busy = true; defer { busy = false }; do { message = nil; try await f() } catch { message = error.localizedDescription } }
+    }
+}
+
+/// Shown once after creating or joining a household.
+struct WelcomeView: View {
+    @EnvironmentObject var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var step = 0
+    var body: some View {
+        let owner = session.household?.ownerEmail == session.user?.email
+        VStack(alignment: .leading, spacing: 16) {
+            TabView(selection: $step) {
+                page("house.fill", .brand, owner ? "\(session.household?.name ?? "Your home") is ready" : "You're in") {
+                    if owner, let code = session.household?.joinCode {
+                        Text("Invite the people you live with. They enter this code, then you confirm with a code we email you.").foregroundStyle(.secondary)
+                        Text(code).font(.system(size: 34, weight: .bold, design: .monospaced)).tracking(4).textSelection(.enabled)
+                        ShareLink(item: "Join our HomeBase household with code \(code)") { Label("Share invite", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(.bordered)
+                    } else {
+                        Text("Everything your household adds shows up here instantly, on all your devices, even offline.").foregroundStyle(.secondary)
+                    }
+                }.tag(0)
+                page("waveform", Kind.reminders.color, "Just ask Siri") {
+                    Text("Try “Add milk to Groceries in HomeBase” or “What's for dinner in HomeBase”. Every action is also in the Shortcuts app.")
+                        .foregroundStyle(.secondary)
+                    SiriTipView(intent: AddItemIntent())
+                }.tag(1)
+                page("square.grid.2x2.fill", Kind.tasks.color, "At a glance") {
+                    Text("Add HomeBase widgets to your Home and Lock Screen, and open it on Apple Watch to tick off groceries in the store.")
+                        .foregroundStyle(.secondary)
+                }.tag(2)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always)).indexViewStyle(.page(backgroundDisplayMode: .always))
+            Button { step < 2 ? withAnimation { step += 1 } : finish() } label: { Text(step < 2 ? "Next" : "Start using HomeBase").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal, 24)
+            Button("Skip", action: finish).frame(maxWidth: .infinity).opacity(step < 2 ? 1 : 0)
+        }
+        .padding(.vertical, 24).presentationDetents([.large]).interactiveDismissDisabled()
+    }
+    func finish() { UserDefaults.standard.set(false, forKey: "welcome"); dismiss() }
+    func page<C: View>(_ icon: String, _ color: Color, _ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            IconTile(icon: icon, color: color, size: 52)
+            Text(title).font(.largeTitle.bold())
+            c()
+            Spacer()
+        }.padding(24).frame(maxWidth: 560, alignment: .leading)
     }
 }
 
