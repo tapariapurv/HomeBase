@@ -19,6 +19,6 @@ Firebase project: `homebase-hh-f9bcf8` on the free Spark plan. Email/Password au
 
 ## Build
 - Apple: `xcodegen && open HomeBase.xcodeproj` (set your team; App Group `group.com.purvt.HomeBase`).
-- Web: `cd web && npm i && vercel deploy --prod` (static, no functions)`
+- Web: `cd web && npm i && vercel deploy --prod` (static, no functions)
 - Android: `cd android && ./gradlew assembleDebug`
 - Backend: `cd backend && clasp push && clasp deploy -i <deploymentId>` (keeps the same URL).
