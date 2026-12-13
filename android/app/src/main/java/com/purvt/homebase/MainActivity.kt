@@ -36,7 +36,6 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -66,6 +65,18 @@ fun money(v: Double): String = NumberFormat.getCurrencyInstance().format(v)
 fun whenText(t: Timestamp): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(t.toDate())
 val SLOTS = listOf("breakfast", "lunch", "dinner")
 
+/** Free Apps Script backend (backend/Code.js) for joining a household. */
+suspend fun backend(body: Map<String, String>) {
+    val token = auth.currentUser!!.getIdToken(false).await().token!!
+    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val c = java.net.URL("https://script.google.com/macros/s/AKfycbyKKbPZ5URuBwyJMM7A3y9dry6wTJuZq9dqZm5JmlwVdSs13pvby6kLBqd90QhS2F-NhQ/exec").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.outputStream.use { it.write(org.json.JSONObject(body + ("idToken" to token)).toString().toByteArray()) }
+        org.json.JSONObject(c.inputStream.bufferedReader().readText())
+    }
+    if (res.has("error")) throw Exception(res.getString("error"))
+}
+
 /** Live household data, kept in Compose state. */
 class Store(val hid: String, val ctx: Context) {
     val items = mutableStateMapOf<Kind, List<Item>>()
@@ -91,7 +102,9 @@ class Store(val hid: String, val ctx: Context) {
         regs += root.addSnapshotListener { s, _ -> house = s?.data }
     }
     fun stop() = regs.forEach { it.remove() }
-    private fun refreshWidget() { scope.launch { TodayWidget().updateAll(ctx) } }
+    private var widgetJob: kotlinx.coroutines.Job? = null
+    /** Debounced: a burst of snapshot events redraws the widget once. */
+    private fun refreshWidget() { widgetJob?.cancel(); widgetJob = scope.launch { kotlinx.coroutines.delay(2000); TodayWidget().updateAll(ctx) } }
     private val scope = kotlinx.coroutines.MainScope()
 
     fun open(k: Kind) = items[k].orEmpty().filter { !it.done }
@@ -179,7 +192,6 @@ fun Onboarding() {
     var sent by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val fn = FirebaseFunctions.getInstance()
     fun run(f: suspend () -> Unit) = scope.launch { msg = runCatching { f() }.exceptionOrNull()?.message ?: "" }
     Centered {
         Text("Set up your home", style = MaterialTheme.typography.headlineMedium)
@@ -196,13 +208,13 @@ fun Onboarding() {
         }, Modifier.fillMaxWidth()) { Text("Create household") }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         OutlinedTextField(code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Join code") })
-        if (!sent) OutlinedButton({ run { fn.getHttpsCallable("requestJoin").call(mapOf("code" to code.trim())).await(); sent = true } },
+        if (!sent) OutlinedButton({ run { backend(mapOf("action" to "requestJoin", "code" to code.trim())); sent = true } },
             Modifier.fillMaxWidth(), enabled = code.length >= 6) { Text("Send code to owner") }
         else {
             Text("We emailed a 6-digit code to the household owner.")
             OutlinedTextField(otp, { otp = it.take(6) }, Modifier.fillMaxWidth(), label = { Text("6-digit code") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            Button({ run { fn.getHttpsCallable("confirmJoin").call(mapOf("code" to code.trim(), "otp" to otp)).await() } },
+            Button({ run { backend(mapOf("action" to "confirmJoin", "code" to code.trim(), "otp" to otp)) } },
                 Modifier.fillMaxWidth(), enabled = otp.length == 6) { Text("Join") }
         }
         if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error)

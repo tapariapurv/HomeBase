@@ -1,5 +1,3 @@
 {
-  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
-  "functions": { "source": "functions" },
-  "hosting": { "public": "web/dist", "ignore": ["firebase.json", "**/.*"], "rewrites": [{ "source": "**", "destination": "/index.html" }] }
+  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" }
 }

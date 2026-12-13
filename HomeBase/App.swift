@@ -2,7 +2,6 @@ import SwiftUI
 import FirebaseCore
 import FirebaseAuth
 import FirebaseFirestore
-import FirebaseFunctions
 import FirebaseMessaging
 #if !targetEnvironment(macCatalyst)
 import WatchConnectivity
@@ -73,13 +72,17 @@ final class Session: ObservableObject {
         try await batch.commit()
     }
 
-    // Join flow: requestJoin emails an OTP to the household owner; confirmJoin verifies it (see functions/index.js).
-    func requestJoin(code: String) async throws {
-        _ = try await Functions.functions().httpsCallable("requestJoin").call(["code": code])
-    }
-    func confirmJoin(code: String, otp: String) async throws {
-        let r = try await Functions.functions().httpsCallable("confirmJoin").call(["code": code, "otp": otp])
-        guard (r.data as? [String: Any])?["ok"] as? Bool == true else { throw AppError(errorDescription: "Wrong code. Try again.") }
+    // Join flow runs on the free Apps Script backend (backend/Code.js): requestJoin emails an OTP to the owner, confirmJoin verifies it.
+    func requestJoin(code: String) async throws { try await join(["action": "requestJoin", "code": code]) }
+    func confirmJoin(code: String, otp: String) async throws { try await join(["action": "confirmJoin", "code": code, "otp": otp]) }
+    private func join(_ body: [String: String]) async throws {
+        guard let token = try await Auth.auth().currentUser?.getIDToken() else { return }
+        var r = URLRequest(url: URL(string: "https://script.google.com/macros/s/AKfycbyKKbPZ5URuBwyJMM7A3y9dry6wTJuZq9dqZm5JmlwVdSs13pvby6kLBqd90QhS2F-NhQ/exec")!)
+        r.httpMethod = "POST"
+        r.httpBody = try JSONSerialization.data(withJSONObject: body.merging(["idToken": token]) { a, _ in a })
+        let (data, _) = try await URLSession.shared.data(for: r)
+        let j = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if let e = j?["error"] as? String { throw AppError(errorDescription: e) }
     }
 }
 
@@ -157,7 +160,7 @@ struct OnboardingView: View {
     }
 }
 
-// MARK: Push (FCM). Tokens live in users/{uid}.fcmTokens; functions/index.js sends.
+// MARK: Push (FCM). Tokens live in users/{uid}.fcmTokens; backend/Code.js sends.
 
 final class AppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNUserNotificationCenterDelegate {
     func application(_ app: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {

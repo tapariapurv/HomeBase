@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "firebase/auth";
 import { doc, collection, onSnapshot, writeBatch, addDoc, setDoc, updateDoc, deleteDoc, arrayUnion, Timestamp, query, orderBy } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { getMessaging, getToken, isSupported, onMessage } from "firebase/messaging";
-import { app, auth, db, functions } from "./firebase";
+import { app, auth, db } from "./firebase";
+
+// Free Apps Script backend (backend/Code.js). text/plain avoids a CORS preflight.
+const BACKEND = "https://script.google.com/macros/s/AKfycbyKKbPZ5URuBwyJMM7A3y9dry6wTJuZq9dqZm5JmlwVdSs13pvby6kLBqd90QhS2F-NhQ/exec";
+async function backend(body) {
+  const r = await fetch(BACKEND, { method: "POST", body: JSON.stringify({ ...body, idToken: await auth.currentUser.getIdToken() }) });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+}
 
 // Same data model as the Apple/Android apps: households/{hid}/{kind}/{id}, households/{hid}/meals/{yyyy-MM-dd}.
 const KINDS = [
@@ -49,7 +55,9 @@ export default function App() {
 
 async function enablePush(uid) {
   try {
-    if (!(await isSupported()) || Notification.permission === "denied") return;
+    if (!("Notification" in window) || Notification.permission === "denied") return;
+    const { getMessaging, getToken, isSupported, onMessage } = await import("firebase/messaging"); // lazy: keeps first load small
+    if (!(await isSupported())) return;
     if ((await Notification.requestPermission()) !== "granted") return;
     const reg = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
     const m = getMessaging(app);
@@ -86,8 +94,8 @@ function Onboarding({ user }) {
     b.set(doc(db, "users", user.uid), { householdId: ref.id });
     await b.commit();
   });
-  const request = () => run(async () => { await httpsCallable(functions, "requestJoin")({ code: code.trim().toUpperCase() }); setSent(true); });
-  const confirm = () => run(async () => { await httpsCallable(functions, "confirmJoin")({ code: code.trim().toUpperCase(), otp }); });
+  const request = () => run(async () => { await backend({ action: "requestJoin", code: code.trim().toUpperCase() }); setSent(true); });
+  const confirm = () => run(async () => { await backend({ action: "confirmJoin", code: code.trim().toUpperCase(), otp }); });
   return (
     <div className="center"><div className="card auth">
       <h1>Set up your home</h1>

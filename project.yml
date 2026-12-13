@@ -42,8 +42,6 @@ targets:
       - package: Firebase
         product: FirebaseFirestore
       - package: Firebase
-        product: FirebaseFunctions
-      - package: Firebase
         product: FirebaseMessaging
       - target: HomeBaseWidgets
         platformFilter: ios

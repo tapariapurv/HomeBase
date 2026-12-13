@@ -1,7 +1,117 @@
 {
-  "indexes": [],
-  "fieldOverrides": [
-    { "collectionGroup": "reminders", "fieldPath": "date", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] },
-    { "collectionGroup": "events", "fieldPath": "date", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] }
-  ]
+ "indexes": [],
+ "fieldOverrides": [
+  {
+   "collectionGroup": "reminders",
+   "fieldPath": "date",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "events",
+   "fieldPath": "date",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "tasks",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "reminders",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "groceries",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "notes",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "bills",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "events",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  }
+ ]
 }
