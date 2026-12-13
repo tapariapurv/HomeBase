@@ -7,12 +7,13 @@ const it = (title, x = {}) => ({ title, note: "", done: false, createdAt: at(-1)
 const store = {
   "users/me": { householdId: "h" },
   "households/h": { name: "The Taparia Home", ownerEmail: "you@example.com", joinCode: "K7QX2M9P", members: ["me", "a", "b"] },
-  "households/h/tasks": [it("Fix the leaking kitchen tap", { date: at(-1, 18) }), it("Book car service", { date: at(0, 17) }), it("Renew passport photos"), it("Call the plumber", { note: "Ask about the water heater" }), it("Water the plants", { done: true })],
+  "households/h/tasks": [it("Fix the leaking kitchen tap", { date: at(-1, 18) }), it("Book car service", { date: at(0, 17) }), it("Renew passport photos"), it("Call the plumber", { note: "Ask about the water heater" }), it("Water the plants", { date: at(2, 8), every: "day" })],
   "households/h/reminders": [it("Take vitamins", { date: at(0, 20) }), it("Parent-teacher meeting", { date: at(2, 16) })],
-  "households/h/groceries": ["Milk", "Eggs", "Basmati rice", "Spinach", "Greek yogurt", "Coffee beans", "Lemons"].map((t, n) => it(t, { done: n > 4 })),
-  "households/h/bills": [it("Electricity", { date: at(3), amount: 86.4 }), it("Internet", { date: at(6), amount: 59.99 }), it("Water", { date: at(-2), amount: 32.1, done: true })],
+  "households/h/groceries": ["Milk", "Eggs", "Basmati rice", "Spinach", "Greek yogurt", "Coffee beans", "Lemons", "Lemons"].map((t, n) => it(t, { done: n > 4 })),
+  "households/h/bills": [it("Electricity", { date: at(3), amount: 86.4 }), it("Internet", { date: at(6), amount: 59.99, every: "month" }), it("Water", { date: at(-2), amount: 32.1, done: true })],
   "households/h/events": [it("Dinner with the Shahs", { date: at(1, 19.5) }), it("Soccer practice", { date: at(3, 16) }), it("Dentist", { date: at(5, 10) })],
-  "households/h/notes": [it("Wi-Fi password", { note: "Network: Home5G\nAsk Purv for the password" }), it("Gift ideas", { note: "Mom: scarf, cookbook\nDad: watch strap" }), it("Paint colours", { note: "Living room: Swiss Coffee\nTrim: Chantilly Lace" })],
+  "households/h/vault": [it("Wi-Fi", { note: "Network: Home5G\nPassword is in the router app" }), it("Plumber", { note: "Ravi · 555-0142" }), it("Fridge warranty", { note: "Until Mar 2028\nSerial on the back panel" })],
+  "households/h/notes": [it("Gift ideas", { note: "Mom: scarf, cookbook\nDad: watch strap" }), it("Paint colours", { note: "Living room: Swiss Coffee\nTrim: Chantilly Lace" })],
   "households/h/meals": [[0, { breakfast: "Poha", lunch: "Dal, rice & salad", dinner: "Paneer tikka" }], [1, { breakfast: "Oats", dinner: "Pasta primavera" }], [2, { lunch: "Leftovers" }]].map(([n, m]) => ({ id: key(n), ...m })),
 };
 let n = 0; for (const [p, v] of Object.entries(store)) if (Array.isArray(v)) store[p] = v.map((x) => ({ id: x.id ?? String(++n), ...x }));

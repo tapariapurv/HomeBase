@@ -14,6 +14,15 @@ struct Item: Codable, Identifiable, Hashable {
     var amount: Double?
     var createdAt = Date()
     var by: String? // creator uid, so push skips them
+    var every: String? // repeat rule: "day" | "week" | "month"
+    var aisle: String? // groceries only
+
+    /// Checking off a repeating item moves it to its next date instead of marking it done.
+    var completed: Item {
+        var i = self
+        if !done, let e = every, let n = nextDate(date ?? .now, e) { i.date = n } else { i.done.toggle() }
+        return i
+    }
 }
 
 final class Live: ObservableObject {
@@ -27,7 +36,7 @@ final class Live: ObservableObject {
         #endif
         reg = ref.addSnapshotListener { [weak self] s, _ in
             let all = s?.documents.compactMap { try? $0.data(as: Item.self) } ?? []
-            self?.items = kind == .notes
+            self?.items = kind.isNote
                 ? all.sorted { $0.createdAt > $1.createdAt }
                 : all.sorted { ($0.done ? 1 : 0, $0.date ?? .distantFuture, $0.createdAt) < ($1.done ? 1 : 0, $1.date ?? .distantFuture, $1.createdAt) }
         }
@@ -43,6 +52,7 @@ final class Live: ObservableObject {
         #endif
         if let id = item.id { try? ref.document(id).setData(from: item); return }
         var i = item; i.by = Auth.auth().currentUser?.uid
+        if ref.collectionID == Kind.groceries.rawValue, i.aisle == nil { i.aisle = guessAisle(i.title) }
         _ = try? ref.addDocument(from: i)
     }
     func delete(_ item: Item) {
@@ -93,7 +103,7 @@ final class Store: ObservableObject {
         var s = Snapshot()
         for d in [Date.now, .now.addingTimeInterval(86400)] { s.meals[dayKey(d)] = meals.days[dayKey(d)] }
         let start = Calendar.current.startOfDay(for: .now)
-        for (k, live) in lists where k != .notes {
+        for (k, live) in lists where !k.isNote {
             s.lists[k.rawValue] = live.items.filter { !$0.done && (k != .events || ($0.date ?? .now) >= start) }
                 .prefix(20).map { SnapItem(id: $0.id ?? "", title: $0.title, date: $0.date, amount: $0.amount) }
         }
@@ -122,7 +132,9 @@ enum Demo {
         case .groceries: ["Milk", "Eggs", "Basmati rice", "Spinach", "Greek yogurt"].map { i($0) } + [i("Coffee beans", done: true), i("Lemons", done: true)]
         case .bills: [i("Electricity", at(3), amount: 86.4), i("Internet", at(6), amount: 59.99), i("Water", at(-2), amount: 32.1, done: true)]
         case .events: [i("Dinner with the Shahs", at(1, 19.5)), i("Soccer practice", at(3, 16)), i("Dentist", at(5, 10))]
-        case .notes: [i("Wi-Fi password", note: "Network: Home5G"), i("Gift ideas", note: "Mom: scarf, cookbook. Dad: watch strap"),
+        case .vault: [i("Wi-Fi", note: "Network: Home5G · Password in the router app"), i("Plumber", note: "Ravi · 555-0142"),
+                      i("Fridge warranty", note: "Until Mar 2028 · Serial on the back panel")]
+        case .notes: [i("Gift ideas", note: "Mom: scarf, cookbook. Dad: watch strap"),
                       i("Paint colours", note: "Living room: Swiss Coffee. Trim: Chantilly Lace")]
         }
     }

@@ -4,18 +4,18 @@ import SwiftUI
 // Shared by the app, widgets, watch app and watch widgets. No Firebase here.
 
 enum Kind: String, CaseIterable, Identifiable, Codable {
-    case tasks, reminders, groceries, notes, bills, events
+    case tasks, reminders, groceries, notes, bills, events, vault
     var id: String { rawValue }
     var title: String {
         switch self {
         case .tasks: "Tasks"; case .reminders: "Reminders"; case .groceries: "Groceries"
-        case .notes: "Notes"; case .bills: "Bills"; case .events: "Calendar"
+        case .notes: "Notes"; case .bills: "Bills"; case .events: "Calendar"; case .vault: "Home info"
         }
     }
     var icon: String {
         switch self {
         case .tasks: "checklist"; case .reminders: "bell"; case .groceries: "cart"
-        case .notes: "note.text"; case .bills: "creditcard"; case .events: "calendar"
+        case .notes: "note.text"; case .bills: "creditcard"; case .events: "calendar"; case .vault: "key"
         }
     }
     /// Hearth palette: same values as web (App.jsx KINDS) and Android.
@@ -23,18 +23,49 @@ enum Kind: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .tasks: Color(hex: 0x3E6FB0); case .reminders: Color(hex: 0xD9822B)
         case .groceries: Color(hex: 0x4F8A3C); case .notes: Color(hex: 0xC59A1E)
-        case .bills: Color(hex: 0x7B5299); case .events: Color(hex: 0xC2414B)
+        case .bills: Color(hex: 0x7B5299); case .events: Color(hex: 0xC2414B); case .vault: Color(hex: 0x5D6B7A)
         }
     }
     var singular: String {
         switch self {
         case .tasks: "task"; case .reminders: "reminder"; case .groceries: "item"
-        case .notes: "note"; case .bills: "bill"; case .events: "event"
+        case .notes: "note"; case .bills: "bill"; case .events: "event"; case .vault: "entry"
         }
     }
-    var hasDate: Bool { self != .notes && self != .groceries }
+    /// Notes and Home info are free-form cards: no date, no checkbox.
+    var isNote: Bool { self == .notes || self == .vault }
+    var hasDate: Bool { !isNote && self != .groceries }
+    var repeats: Bool { self == .tasks || self == .reminders || self == .bills }
     var dateRequired: Bool { self == .reminders || self == .events || self == .bills }
-    var checkable: Bool { self != .notes && self != .events }
+    var checkable: Bool { !isNote && self != .events }
+}
+
+/// Repeat rule stored as `every`: "day", "week" or "month". Same logic on web and Android.
+let repeatOptions = [("", "Never"), ("day", "Daily"), ("week", "Weekly"), ("month", "Monthly")]
+/// Next occurrence after now, stepping from the current due date.
+func nextDate(_ from: Date, _ every: String) -> Date? {
+    let unit: Calendar.Component? = ["day": .day, "week": .weekOfYear, "month": .month][every]
+    guard let unit else { return nil }
+    var d = from
+    repeat { d = Calendar.current.date(byAdding: unit, value: 1, to: d) ?? d } while d <= .now
+    return d
+}
+
+/// Grocery aisles, in store-walk order. `guessAisle` fills one in from the item name.
+let aisles = ["Produce", "Dairy & eggs", "Meat & fish", "Bakery", "Pantry", "Frozen", "Drinks", "Household", "Other"]
+private let aisleWords: [String: [String]] = [
+    "Produce": ["apple", "banana", "onion", "tomato", "potato", "lettuce", "spinach", "carrot", "lemon", "lime", "garlic", "ginger", "fruit", "berr", "avocado", "cucumber", "pepper", "coriander", "cilantro", "mint", "grape", "orange", "mango"],
+    "Dairy & eggs": ["milk", "egg", "cheese", "yogurt", "yoghurt", "butter", "cream", "paneer", "curd", "ghee"],
+    "Meat & fish": ["chicken", "beef", "pork", "lamb", "mutton", "fish", "salmon", "shrimp", "prawn", "turkey", "bacon", "sausage"],
+    "Bakery": ["bread", "bagel", "bun", "roll", "croissant", "tortilla", "naan", "cake", "muffin"],
+    "Pantry": ["rice", "pasta", "flour", "sugar", "salt", "oil", "dal", "lentil", "bean", "cereal", "oat", "spice", "sauce", "honey", "jam", "coffee", "tea", "nut", "atta"],
+    "Frozen": ["frozen", "ice cream", "peas"],
+    "Drinks": ["juice", "soda", "water", "beer", "wine", "cola"],
+    "Household": ["soap", "detergent", "tissue", "toilet", "paper towel", "shampoo", "toothpaste", "bin bag", "trash bag", "sponge", "foil", "battery", "bulb"],
+]
+func guessAisle(_ title: String) -> String {
+    let t = title.lowercased()
+    return aisles.first { a in aisleWords[a]?.contains { t.contains($0) } ?? false } ?? "Other"
 }
 
 struct DayMeals: Codable, Hashable {

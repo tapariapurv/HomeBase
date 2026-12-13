@@ -123,7 +123,7 @@ struct ItemRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if kind.checkable {
-                Button { var i = item; i.done.toggle(); UIImpactFeedbackGenerator(style: .light).impactOccurred(); live.save(i) } label: {
+                Button { let i = item.completed; UIImpactFeedbackGenerator(style: .light).impactOccurred(); live.save(i) } label: {
                     ZStack {
                         Circle().strokeBorder(item.done ? kind.color : Color(.tertiaryLabel), lineWidth: 1.8)
                         if item.done {
@@ -140,8 +140,8 @@ struct ItemRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
-                    .lineLimit(kind == .notes ? 2 : 1)
-                if let meta { Text(meta).font(.caption).foregroundStyle(overdue ? Color.red : Color.secondary).lineLimit(kind == .notes ? 3 : 1) }
+                    .lineLimit(kind.isNote ? 2 : 1)
+                if let meta { Text(meta).font(.caption).foregroundStyle(overdue ? Color.red : Color.secondary).lineLimit(kind.isNote ? 3 : 1) }
             }
             Spacer(minLength: 8)
             if let a = item.amount { Text(a, format: .currency(code: currency)).fontWeight(.semibold).monospacedDigit() }
@@ -153,7 +153,8 @@ struct ItemRow: View {
     }
     var overdue: Bool { kind.checkable && !item.done && (item.date.map { $0 < .now } ?? false) }
     var meta: String? {
-        let p = [item.date.map { kind == .bills ? $0.formatted(.dateTime.month().day()) : $0.formatted(.dateTime.weekday().month().day().hour().minute()) },
+        let p = [item.every.map { "↻ \($0 == "day" ? "daily" : $0 + "ly")" },
+                 item.date.map { kind == .bills ? $0.formatted(.dateTime.month().day()) : $0.formatted(.dateTime.weekday().month().day().hour().minute()) },
                  item.note.isEmpty ? nil : item.note].compactMap { $0 }
         return p.isEmpty ? nil : p.joined(separator: " · ")
     }
@@ -412,22 +413,38 @@ struct ItemsView: View {
         let open = kind.checkable ? live.items.filter { !$0.done } : live.items
         let done = kind.checkable ? live.items.filter(\.done) : []
         List {
-            if kind == .bills, !open.isEmpty {
-                HStack {
-                    Text("Unpaid total").foregroundStyle(.white.opacity(0.85))
-                    Spacer()
-                    Text(open.reduce(0) { $0 + ($1.amount ?? 0) }, format: .currency(code: currency)).font(.serif(.title)).foregroundStyle(.white)
+            if kind == .bills, !live.items.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Unpaid total").foregroundStyle(.white.opacity(0.85))
+                        Spacer()
+                        Text(open.reduce(0) { $0 + ($1.amount ?? 0) }, format: .currency(code: currency)).font(.serif(.title)).foregroundStyle(.white)
+                    }
+                    Text("This month \(live.items.filter { $0.date.map { Calendar.current.isDate($0, equalTo: .now, toGranularity: .month) } ?? false }.reduce(0) { $0 + ($1.amount ?? 0) }, format: .currency(code: currency))")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.85))
                 }
                 .listRowBackground(kind.color)
             }
-            if kind != .notes {
+            if kind == .groceries, !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack { ForEach(suggestions, id: \.self) { t in Button("\(t) again?") { live.save(Item(title: t)) }.buttonStyle(.bordered).tint(kind.color) } }
+                }
+            }
+            if !kind.isNote {
                 HStack(spacing: 12) {
                     Image(systemName: "plus").font(.body.weight(.semibold)).foregroundStyle(kind.color).frame(width: 22)
                     TextField("Add \(kind.singular)…", text: $quick).submitLabel(.done).onSubmit(addQuick)
                 }
             }
-            Section {
-                ForEach(open) { row($0) }.onDelete { $0.map { open[$0] }.forEach(live.delete) }
+            if kind == .groceries {
+                ForEach(aisles.filter { a in open.contains { ($0.aisle ?? guessAisle($0.title)) == a } }, id: \.self) { a in
+                    let l = open.filter { ($0.aisle ?? guessAisle($0.title)) == a }
+                    Section(a) { ForEach(l) { row($0) }.onDelete { $0.map { l[$0] }.forEach(live.delete) } }
+                }
+            } else {
+                Section {
+                    ForEach(open) { row($0) }.onDelete { $0.map { open[$0] }.forEach(live.delete) }
+                }
             }
             if !done.isEmpty {
                 Section {
@@ -457,6 +474,12 @@ struct ItemsView: View {
         .overlay { if live.items.isEmpty { EmptyState(title: "No \(kind.title.lowercased()) yet", icon: kind.icon, color: kind.color) } }
         .sheet(item: $editing) { ItemEditor(kind: kind, item: $0, save: live.save, delete: $0.id == nil ? nil : live.delete) }
     }
+    /// Most-bought groceries not already on the list (from items in the cart).
+    var suggestions: [String] {
+        let have = Set(live.items.filter { !$0.done }.map { $0.title.lowercased() })
+        let c = Dictionary(grouping: live.items.filter(\.done), by: \.title).mapValues(\.count)
+        return c.filter { !have.contains($0.key.lowercased()) }.sorted { $0.value > $1.value }.prefix(5).map(\.key)
+    }
     func addQuick() {
         let t = quick.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return }
@@ -485,9 +508,19 @@ struct ItemEditor: View {
                                    displayedComponents: kind == .bills ? .date : [.date, .hourAndMinute])
                     }
                 }
+                if kind.repeats {
+                    Picker("Repeat", selection: Binding(get: { item.every ?? "" }, set: { item.every = $0.isEmpty ? nil : $0; if $0 != "", item.date == nil { item.date = .now } })) {
+                        ForEach(repeatOptions, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                }
+                if kind == .groceries {
+                    Picker("Aisle", selection: Binding(get: { item.aisle ?? guessAisle(item.title) }, set: { item.aisle = $0 })) {
+                        ForEach(aisles, id: \.self) { Text($0) }
+                    }
+                }
                 if kind == .bills { TextField("Amount", value: $item.amount, format: .number).keyboardType(.decimalPad) }
-                Section(kind == .notes ? "Note" : "Notes") {
-                    TextEditor(text: $item.note).frame(minHeight: kind == .notes ? 300 : 80)
+                Section(kind.isNote ? "Note" : "Notes") {
+                    TextEditor(text: $item.note).frame(minHeight: kind.isNote ? 300 : 80)
                 }
                 if let delete {
                     Button("Delete \(kind.singular)", role: .destructive) { delete(item); dismiss() }
@@ -505,7 +538,7 @@ struct ItemEditor: View {
                 }
             }
         }
-        .presentationDetents(kind == .notes ? [.large] : [.medium, .large])
+        .presentationDetents(kind.isNote ? [.large] : [.medium, .large])
     }
 }
 

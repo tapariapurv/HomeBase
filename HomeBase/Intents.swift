@@ -9,7 +9,7 @@ extension Kind: AppEnum {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "List"
     static let caseDisplayRepresentations: [Kind: DisplayRepresentation] = [
         .tasks: "Tasks", .reminders: "Reminders", .groceries: "Groceries",
-        .notes: "Notes", .bills: "Bills", .events: "Calendar",
+        .notes: "Notes", .bills: "Bills", .events: "Calendar", .vault: "Home info",
     ]
 }
 

@@ -112,6 +112,34 @@
      "queryScope": "COLLECTION_GROUP"
     }
    ]
+  },
+  {
+   "collectionGroup": "bills",
+   "fieldPath": "date",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "vault",
+   "fieldPath": "createdAt",
+   "indexes": [
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION"
+    },
+    {
+     "order": "ASCENDING",
+     "queryScope": "COLLECTION_GROUP"
+    }
+   ]
   }
  ]
 }

@@ -6,7 +6,8 @@ const P = 'homebase-hh-f9bcf8';
 const KEY = 'AIzaSyA7id0rpl-hpRIIOAFT4OFcDOsz2wQNaY0'; // public web API key, used only to verify ID tokens
 const ROOT = `projects/${P}/databases/(default)/documents`;
 const FS = `https://firestore.googleapis.com/v1/${ROOT}`;
-const LABEL = { tasks: 'Tasks', reminders: 'Reminders', groceries: 'Groceries', notes: 'Notes', bills: 'Bills', events: 'Calendar' };
+const LABEL = { tasks: 'Tasks', reminders: 'Reminders', groceries: 'Groceries', notes: 'Notes', bills: 'Bills', events: 'Calendar', vault: 'Home info' };
+const DIGEST_HOUR_UTC = 13; // daily push digest, ~8-9am US Eastern
 
 function req(method, body) {
   const o = { method: method || 'get', contentType: 'application/json', muteHttpExceptions: true,
@@ -90,23 +91,34 @@ function confirmJoin(user, hh, otp) {
 function tick() {
   const props = PropertiesService.getScriptProperties();
   const now = new Date(), last = new Date(Number(props.getProperty('last')) || now - 5 * 60e3);
-  const range = (field) => ({ compositeFilter: { op: 'AND', filters: [
-    { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN', value: { timestampValue: last.toISOString() } } },
-    { fieldFilter: { field: { fieldPath: field }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } } ] } });
-  const q = (col, field) => Object.assign({ url: `${FS}:runQuery` }, req('post', { structuredQuery: { from: [{ collectionId: col, allDescendants: true }], where: range(field), limit: 50 } }));
+  const range = (field, from, to) => ({ compositeFilter: { op: 'AND', filters: [
+    { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN', value: { timestampValue: from.toISOString() } } },
+    { fieldFilter: { field: { fieldPath: field }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: to.toISOString() } } } ] } });
+  const q = (col, field, ahead = 0, from = last, limit = 50) => Object.assign({ url: `${FS}:runQuery` }, req('post', { structuredQuery: {
+    from: [{ collectionId: col, allDescendants: true }], where: range(field, new Date(+from + ahead), new Date(+now + ahead)), limit } }));
+  const BILL_AHEAD = 3 * 864e5; // bills ping 3 days before they're due
+  const digest = now.getUTCHours() === DIGEST_HOUR_UTC && props.getProperty('digest') !== now.toISOString().slice(0, 10);
   const jobs = Object.keys(LABEL).map((k) => ['new', k, q(k, 'createdAt')])
-    .concat(['reminders', 'events'].map((k) => ['due', k, q(k, 'date')]));
+    .concat(['reminders', 'events'].map((k) => ['due', k, q(k, 'date')]))
+    .concat([['bill', 'bills', q('bills', 'date', BILL_AHEAD)]])
+    .concat(digest ? Object.keys(LABEL).map((k) => ['day', k, q(k, 'createdAt', 0, new Date(now - 864e5), 500)]) : []);
   const res = UrlFetchApp.fetchAll(jobs.map((j) => j[2]));
-  const cache = {};
+  const cache = {}, day = {};
   res.forEach((r, i) => {
     const [type, k] = jobs[i];
     parse(r).filter((x) => x.document).forEach(({ document: d }) => {
       const f = fields(d), hid = d.name.split('/')[6];
-      if (type === 'due' && f.done) return;
+      if (type !== 'new' && type !== 'day' && f.done) return;
+      if (type === 'day') { (day[hid] ??= {})[k] = (day[hid][k] || 0) + 1; return; }
       if (type === 'new') notify(cache, hid, `New in ${LABEL[k]}`, f.title, f.by);
+      else if (type === 'bill') notify(cache, hid, 'Bill due in 3 days', f.amount != null ? `${f.title} · ${f.amount.toFixed(2)}` : f.title);
       else notify(cache, hid, k === 'reminders' ? 'Reminder' : 'Starting now', f.title);
     });
   });
+  // Daily digest: push only. Email is reserved for account verification.
+  Object.entries(day).forEach(([hid, c]) => notify(cache, hid, 'Your HomeBase day',
+    'Added in the last 24 hours: ' + Object.entries(c).map(([k, n]) => `${n} ${LABEL[k].toLowerCase()}`).join(', ')));
+  if (digest) props.setProperty('digest', now.toISOString().slice(0, 10));
   props.setProperty('last', String(now.getTime()));
 }
 

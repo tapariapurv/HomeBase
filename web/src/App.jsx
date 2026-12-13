@@ -20,12 +20,22 @@ const KINDS = [
   { k: "bills", t: "Bills", one: "bill", i: "card", c: "#7b5299" },
   { k: "events", t: "Calendar", one: "event", i: "cal", c: "#c2414b" },
   { k: "notes", t: "Notes", one: "note", i: "note", c: "#c59a1e" },
+  { k: "vault", t: "Home info", one: "entry", i: "key", c: "#5d6b7a" },
 ];
 const K = Object.fromEntries(KINDS.map((x) => [x.k, x]));
 const MEAL_C = "#2b8c82", SLOTS = ["breakfast", "lunch", "dinner"];
-const hasDate = (k) => k !== "notes" && k !== "groceries";
+const isNote = (k) => k === "notes" || k === "vault"; // free-form cards: no date, no checkbox
+const hasDate = (k) => !isNote(k) && k !== "groceries";
+const repeats = (k) => ["tasks", "reminders", "bills"].includes(k);
+const REPEAT = { day: "Daily", week: "Weekly", month: "Monthly" };
+// Next occurrence after now, stepping from the current due date (same rule as iOS/Android).
+const nextDate = (ts, every) => { const d = ts?.toDate() ?? new Date(); do { every === "day" ? d.setDate(d.getDate() + 1) : every === "week" ? d.setDate(d.getDate() + 7) : d.setMonth(d.getMonth() + 1); } while (d <= Date.now()); return Timestamp.fromDate(d); };
+// Checking off a repeating item moves it to its next date instead of marking it done.
+const complete = (i) => (!i.done && REPEAT[i.every] ? { date: nextDate(i.date, i.every) } : { done: !i.done });
+const AISLES = { Produce: "apple banana onion tomato potato lettuce spinach carrot lemon lime garlic ginger fruit berr avocado cucumber pepper coriander cilantro mint grape orange mango", "Dairy & eggs": "milk egg cheese yogurt yoghurt butter cream paneer curd ghee", "Meat & fish": "chicken beef pork lamb mutton fish salmon shrimp prawn turkey bacon sausage", Bakery: "bread bagel bun roll croissant tortilla naan cake muffin", Pantry: "rice pasta flour sugar salt oil dal lentil bean cereal oat spice sauce honey jam coffee tea nut atta", Frozen: "frozen,ice cream,peas", Drinks: "juice soda water beer wine cola", Household: "soap detergent tissue toilet,paper towel,shampoo toothpaste,bin bag,trash bag,sponge foil battery bulb", Other: "" };
+const guessAisle = (t) => { t = t.toLowerCase(); return Object.keys(AISLES).find((a) => AISLES[a].split(/[ ,]/).some((w) => w && t.includes(w))) ?? "Other"; };
 const dateRequired = (k) => ["reminders", "events", "bills"].includes(k);
-const checkable = (k) => k !== "notes" && k !== "events";
+const checkable = (k) => !isNote(k) && k !== "events";
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(n);
@@ -46,6 +56,7 @@ const P = {
   grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   plus: "M12 5v14M5 12h14", x: "M6 6l12 12M18 6 6 18", back: "M15 6l-6 6 6 6", chev: "m9 6 6 6-6 6",
   tick: "M5 12.5l4.5 4.5L19 7.5", copy: "M9 9h10v10H9zM5 15V5h10", share: "M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5",
+  key: "M14.5 9.5a4.5 4.5 0 1 1-1.3-3.2A4.5 4.5 0 0 1 14.5 9.5M13 12.7 20 20M17 17l2-2M15.5 18.5l1.5-1.5",
   out: "M15 12H3M7 8l-4 4 4 4M13 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-6", trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
 };
 const Icon = ({ n, s = 20 }) => (
@@ -353,12 +364,12 @@ const isFresh = (i) => !SEEN.has(i.id) && (SEEN.add(i.id), (i.createdAt?.toMilli
 
 function Row({ hid, kind, i, onOpen }) {
   const overdue = i.date && !i.done && checkable(kind) && i.date.toMillis() < Date.now();
-  const meta = [i.date && when(i.date, kind), i.note].filter(Boolean).join(" · ");
+  const meta = [REPEAT[i.every] && `↻ ${REPEAT[i.every]}`, i.date && when(i.date, kind), i.note].filter(Boolean).join(" · ");
   return (
     <div className={`row ${i.done ? "done" : ""} ${isFresh(i) ? "new" : ""}`}>
       {checkable(kind) && (
         <button className="check" style={{ "--c": K[kind].c }} aria-pressed={i.done} aria-label={i.done ? "Mark not done" : "Mark done"}
-          onClick={() => updateDoc(doc(db, `households/${hid}/${kind}`, i.id), { done: !i.done })}><Icon n="tick" s={13} /></button>
+          onClick={() => updateDoc(doc(db, `households/${hid}/${kind}`, i.id), complete(i))}><Icon n="tick" s={13} /></button>
       )}
       {kind === "events" && <span className="dot" style={{ background: K.events.c }} />}
       <button className="row-main" onClick={() => onOpen(i)}>
@@ -466,7 +477,8 @@ function Lists({ count, go }) {
 }
 
 function groupsFor(kind, list) {
-  if (!hasDate(kind)) return [[kind === "groceries" ? "To buy" : "Open", list]];
+  if (kind === "groceries") return Object.keys(AISLES).map((a) => [a, list.filter((i) => (i.aisle ?? guessAisle(i.title)) === a)]).filter(([, v]) => v.length);
+  if (!hasDate(kind)) return [["Open", list]];
   const start = new Date().setHours(0, 0, 0, 0), end = start + 864e5, g = { Overdue: [], Today: [], Upcoming: [], "No date": [] };
   for (const i of list) {
     const t = i.date?.toMillis();
@@ -481,24 +493,30 @@ function Items({ hid, kind, items, back }) {
   const sorted = useMemo(() => [...items].sort((a, b) => (a.date?.toMillis() ?? Infinity) - (b.date?.toMillis() ?? Infinity)), [items]);
   const todo = checkable(kind) ? open(sorted) : sorted, done = sorted.filter((i) => i.done && checkable(kind));
   const fresh = () => ({ title: "", note: "", done: false, createdAt: Timestamp.now(), ...(dateRequired(kind) && { date: Timestamp.now() }) });
-  const add = (data) => addDoc(collection(db, col), { ...fresh(), by: auth.currentUser.uid, ...data });
+  const add = (data) => addDoc(collection(db, col), { ...fresh(), by: auth.currentUser.uid, ...(kind === "groceries" && { aisle: guessAisle(data.title) }), ...data });
   const save = ({ id, ...data }) => (id ? setDoc(doc(db, col, id), data) : add(data));
   const submitQuick = (e) => { e.preventDefault(); if (quick.trim()) add({ title: quick.trim() }); setQuick(""); };
   const unpaid = kind === "bills" && todo.reduce((s, i) => s + (i.amount ?? 0), 0);
+  const month = kind === "bills" && items.filter((i) => { const d = i.date?.toDate(), n = new Date(); return d && d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear(); }).reduce((s, i) => s + (i.amount ?? 0), 0);
+  // Most-bought groceries (by items in the cart) that aren't already on the list.
+  const have = new Set(todo.map((i) => i.title.toLowerCase())), tally = {};
+  if (kind === "groceries") for (const i of done) if (!have.has(i.title.toLowerCase())) tally[i.title] = (tally[i.title] ?? 0) + 1;
+  const suggest = Object.keys(tally).sort((a, b) => tally[b] - tally[a]).slice(0, 5);
   const list = (l) => <div className="card list">{l.map((i) => <Row key={i.id} hid={hid} kind={kind} i={i} onOpen={setEdit} />)}</div>;
   return (<>
     <Head back={back} eyebrow={checkable(kind) ? `${todo.length} open` : `${items.length} total`} title={x.t}>
       {kind === "groceries" && done.length > 0 && <button className="btn ghost" onClick={() => done.forEach((i) => deleteDoc(doc(db, col, i.id)))}>Clear bought</button>}
       <button className="btn primary" onClick={() => setEdit(fresh())}><Icon n="plus" s={18} /><span className="d-only">New {x.one}</span></button>
     </Head>
-    {unpaid > 0 && <div className="banner" style={{ "--c": x.c }}><span>Unpaid total</span><b>{money(unpaid)}</b></div>}
-    {kind !== "notes" && (
+    {(unpaid > 0 || month > 0) && <div className="banner" style={{ "--c": x.c }}><span>Unpaid total</span><b>{money(unpaid)}</b><small>This month {money(month)}</small></div>}
+    {suggest.length > 0 && <div className="suggest">{suggest.map((t) => <button key={t} className="btn" onClick={() => add({ title: t })}>{t} again?</button>)}</div>}
+    {!isNote(kind) && (
       <form className="quick" onSubmit={submitQuick}>
         <span className="quick-plus" style={{ color: x.c }}><Icon n="plus" s={18} /></span>
         <input placeholder={`Add ${x.one}${dateRequired(kind) ? " for now" : ""}…`} value={quick} onChange={(e) => setQuick(e.target.value)} aria-label={`Quick add ${x.one}`} />
       </form>
     )}
-    {kind === "notes" ? (
+    {isNote(kind) ? (
       <div className="notes">{[...items].reverse().map((n) => (
         <button key={n.id} className="card note" onClick={() => setEdit(n)}><h3>{n.title}</h3>{n.note && <p>{n.note}</p>}<small>{n.createdAt?.toDate().toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small></button>
       ))}</div>
@@ -526,8 +544,10 @@ function Editor({ kind, item, close, save, remove }) {
         <input className="title-input" autoFocus placeholder="Title" value={it.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" />
         {hasDate(kind) && <label className="field"><span>{kind === "bills" ? "Due" : kind === "events" ? "Starts" : "Date"}</span>
           <input type="datetime-local" value={toLocalInput(it.date)} required={dateRequired(kind)} onChange={(e) => set("date", e.target.value ? Timestamp.fromDate(new Date(e.target.value)) : null)} /></label>}
+        {repeats(kind) && <label className="field"><span>Repeat</span><select value={it.every ?? ""} onChange={(e) => setIt((x) => ({ ...x, every: e.target.value || null, date: x.date ?? (e.target.value ? Timestamp.now() : null) }))}><option value="">Never</option>{Object.entries(REPEAT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>}
+        {kind === "groceries" && <label className="field"><span>Aisle</span><select value={it.aisle ?? guessAisle(it.title)} onChange={(e) => set("aisle", e.target.value)}>{Object.keys(AISLES).map((a) => <option key={a}>{a}</option>)}</select></label>}
         {kind === "bills" && <label className="field"><span>Amount</span><input type="number" step="0.01" inputMode="decimal" placeholder="0.00" value={it.amount ?? ""} onChange={(e) => set("amount", e.target.value === "" ? null : Number(e.target.value))} /></label>}
-        <label className="field grow-field"><span>{kind === "notes" ? "Note" : "Notes"}</span><textarea rows={kind === "notes" ? 12 : 4} value={it.note} onChange={(e) => set("note", e.target.value)} /></label>
+        <label className="field grow-field"><span>{isNote(kind) ? "Note" : "Notes"}</span><textarea rows={isNote(kind) ? 12 : 4} value={it.note} onChange={(e) => set("note", e.target.value)} /></label>
         <footer>
           {remove && <button type="button" className="btn ghost danger" onClick={() => { remove(); done(); }}><Icon n="trash" s={18} />Delete</button>}
           <span className="grow" />

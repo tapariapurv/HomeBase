@@ -24,12 +24,12 @@ h1, h2, h3, p { margin: 0; }
 h1 { font: 600 32px/1.1 var(--serif); letter-spacing: -.02em; }
 h2 { font-size: 20px; letter-spacing: -.015em; }
 h3 { font-size: 15px; font-weight: 600; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 a { color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
-input, textarea { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 11px 13px; outline: none;
+input, textarea, select { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 11px 13px; outline: none;
   transition: border-color .15s, box-shadow .15s; }
-input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 textarea { resize: vertical; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--muted); } .grow { flex: 1; min-width: 0; } .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; }
@@ -281,3 +281,5 @@ textarea { resize: vertical; }
 .row.new { animation: rise .24s var(--ease-out); }
 .lp-hero h1 em, .auth-art h1 em { font-style: italic; color: var(--accent); } .auth-art h1 em { color: #f2b544; }
 .stat span.chip { color: #fff; font-size: inherit; } .stat .chip svg { width: 17px; height: 17px; }
+.banner small { flex-basis: 100%; opacity: .85; font-size: 13px; } .banner { flex-wrap: wrap; }
+.suggest { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; } .suggest .btn { white-space: nowrap; }

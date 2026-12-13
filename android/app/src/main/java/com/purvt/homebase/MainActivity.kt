@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,16 +73,40 @@ import java.util.*
 enum class Kind(val title: String, val one: String, val color: Color, val icon: ImageVector?) {
     tasks("Tasks", "task", Color(0xFF3E6FB0), Icons.Filled.CheckCircle), reminders("Reminders", "reminder", Color(0xFFD9822B), Icons.Filled.Notifications),
     groceries("Groceries", "item", Color(0xFF4F8A3C), Icons.Filled.ShoppingCart), notes("Notes", "note", Color(0xFFC59A1E), Icons.Filled.Edit),
-    bills("Bills", "bill", Color(0xFF7B5299), null), events("Calendar", "event", Color(0xFFC2414B), Icons.Filled.DateRange);
-    val hasDate get() = this != notes && this != groceries
+    bills("Bills", "bill", Color(0xFF7B5299), null), events("Calendar", "event", Color(0xFFC2414B), Icons.Filled.DateRange),
+    vault("Home info", "entry", Color(0xFF5D6B7A), Icons.Filled.Lock);
+    /** Notes and Home info are free-form cards: no date, no checkbox. */
+    val isNote get() = this == notes || this == vault
+    val repeats get() = this == tasks || this == reminders || this == bills
+    val hasDate get() = !isNote && this != groceries
     val dateRequired get() = this == reminders || this == events || this == bills
-    val checkable get() = this != notes && this != events
+    val checkable get() = !isNote && this != events
 }
 val Brand = Color(0xFFB5502F)
 val MealColor = Color(0xFF2B8C82)
 
 data class Item(val id: String? = null, val title: String = "", val note: String = "", val date: Timestamp? = null,
-                val done: Boolean = false, val amount: Double? = null, val createdAt: Timestamp = Timestamp.now())
+                val done: Boolean = false, val amount: Double? = null, val createdAt: Timestamp = Timestamp.now(),
+                val every: String? = null, val aisle: String? = null)
+
+/** Repeat rule stored as `every`; same logic as web and iOS. */
+val REPEAT = linkedMapOf("" to "Never", "day" to "Daily", "week" to "Weekly", "month" to "Monthly")
+fun nextDate(from: Timestamp?, every: String): Timestamp {
+    val c = Calendar.getInstance().apply { time = from?.toDate() ?: Date() }
+    do { when (every) { "day" -> c.add(Calendar.DAY_OF_YEAR, 1); "week" -> c.add(Calendar.WEEK_OF_YEAR, 1); else -> c.add(Calendar.MONTH, 1) } }
+    while (c.timeInMillis <= System.currentTimeMillis())
+    return Timestamp(c.time)
+}
+/** Grocery aisles in store-walk order; guessAisle fills one in from the name. */
+val AISLES = linkedMapOf(
+    "Produce" to "apple banana onion tomato potato lettuce spinach carrot lemon lime garlic ginger fruit berr avocado cucumber pepper coriander cilantro mint grape orange mango",
+    "Dairy & eggs" to "milk egg cheese yogurt yoghurt butter cream paneer curd ghee",
+    "Meat & fish" to "chicken beef pork lamb mutton fish salmon shrimp prawn turkey bacon sausage",
+    "Bakery" to "bread bagel bun roll croissant tortilla naan cake muffin",
+    "Pantry" to "rice pasta flour sugar salt oil dal lentil bean cereal oat spice sauce honey jam coffee tea nut atta",
+    "Frozen" to "frozen,ice cream,peas", "Drinks" to "juice soda water beer wine cola",
+    "Household" to "soap detergent tissue toilet,paper towel,shampoo toothpaste,bin bag,trash bag,sponge foil battery bulb", "Other" to "")
+fun guessAisle(t: String): String = t.lowercase().let { l -> AISLES.keys.firstOrNull { a -> AISLES[a]!!.split(' ', ',').any { it.isNotEmpty() && l.contains(it) } } ?: "Other" }
 
 val db get() = FirebaseFirestore.getInstance()
 val auth get() = FirebaseAuth.getInstance()
@@ -116,7 +141,8 @@ class Store(val hid: String, val ctx: Context) {
             regs += root.collection(k.name).orderBy("createdAt").addSnapshotListener { s, _ ->
                 items[k] = s?.documents?.map { d ->
                     Item(d.id, d.getString("title") ?: "", d.getString("note") ?: "", d.getTimestamp("date"),
-                        d.getBoolean("done") ?: false, d.getDouble("amount"), d.getTimestamp("createdAt") ?: Timestamp.now())
+                        d.getBoolean("done") ?: false, d.getDouble("amount"), d.getTimestamp("createdAt") ?: Timestamp.now(),
+                        d.getString("every"), d.getString("aisle"))
                 } ?: emptyList()
                 refreshWidget()
             }
@@ -136,10 +162,13 @@ class Store(val hid: String, val ctx: Context) {
     fun open(k: Kind) = items[k].orEmpty().filter { !it.done }
     fun save(k: Kind, i: Item) {
         val data = mapOf("title" to i.title, "note" to i.note, "date" to i.date, "done" to i.done, "amount" to i.amount,
-            "createdAt" to i.createdAt, "by" to auth.currentUser?.uid)
+            "createdAt" to i.createdAt, "by" to auth.currentUser?.uid, "every" to i.every,
+            "aisle" to (i.aisle ?: if (k == Kind.groceries) guessAisle(i.title) else null))
         if (i.id != null) root.collection(k.name).document(i.id).set(data) else root.collection(k.name).add(data)
     }
-    fun toggle(k: Kind, i: Item) = root.collection(k.name).document(i.id!!).update("done", !i.done)
+    /** Checking off a repeating item moves it to its next date instead of marking it done. */
+    fun toggle(k: Kind, i: Item) = root.collection(k.name).document(i.id!!).let { d ->
+        if (!i.done && !i.every.isNullOrEmpty()) d.update("date", nextDate(i.date, i.every)) else d.update("done", !i.done) }
     fun delete(k: Kind, i: Item) = root.collection(k.name).document(i.id!!).delete()
     fun setMeal(key: String, slot: String, v: String) = root.collection("meals").document(key).set(mapOf(slot to v), SetOptions.merge())
 }
@@ -290,8 +319,8 @@ fun ItemRow(s: Store, k: Kind, i: Item, onOpen: ((Item) -> Unit)? = null) {
         Column(Modifier.weight(1f)) {
             Text(i.title, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (i.done) TextDecoration.LineThrough else null,
                 color = if (i.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-            val meta = listOfNotNull(i.date?.let(::whenText), i.note.ifEmpty { null }).joinToString(" · ")
-            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, maxLines = if (k == Kind.notes) 3 else 1,
+            val meta = listOfNotNull(i.every?.let { REPEAT[it] }?.let { "↻ $it" }, i.date?.let(::whenText), i.note.ifEmpty { null }).joinToString(" · ")
+            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, maxLines = if (k.isNote) 3 else 1,
                 overflow = TextOverflow.Ellipsis, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline)
         }
         i.amount?.let { Text(money(it), fontWeight = FontWeight.SemiBold) }
@@ -615,13 +644,26 @@ fun Items(s: Store, k: Kind, back: () -> Unit) {
                 FilledIconButton({ edit = newItem() }) { Icon(Icons.Filled.Add, "New ${k.one}") }
             }
         }
-        if (k == Kind.bills && open.isNotEmpty()) item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(k.color).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Unpaid total", Modifier.weight(1f), color = Color.White.copy(alpha = .85f))
-                Text(money(open.sumOf { it.amount ?: 0.0 }), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (k == Kind.bills && all.isNotEmpty()) item {
+            val now = Calendar.getInstance()
+            val month = all.filter { b -> b.date?.toDate()?.let { Calendar.getInstance().apply { time = it } }?.let { it.get(Calendar.MONTH) == now.get(Calendar.MONTH) && it.get(Calendar.YEAR) == now.get(Calendar.YEAR) } ?: false }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(k.color).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Unpaid total", Modifier.weight(1f), color = Color.White.copy(alpha = .85f))
+                    Text(money(open.sumOf { it.amount ?: 0.0 }), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+                Text("This month ${money(month.sumOf { it.amount ?: 0.0 })}", color = Color.White.copy(alpha = .85f), style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (k != Kind.notes) item {
+        // Most-bought groceries (from the cart) not already on the list.
+        val have = open.map { it.title.lowercase() }.toSet()
+        val suggest = if (k == Kind.groceries) done.filter { it.title.lowercase() !in have }.groupingBy { it.title }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key } else emptyList()
+        if (suggest.isNotEmpty()) item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggest.forEach { t -> AssistChip({ s.save(k, newItem(t)) }, { Text("$t again?") }) }
+            }
+        }
+        if (!k.isNote) item {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Add, null, tint = k.color)
@@ -640,7 +682,14 @@ fun Items(s: Store, k: Kind, back: () -> Unit) {
                 Text("Add your first ${k.one} to share it with the household.", color = MaterialTheme.colorScheme.outline)
             }
         }
-        if (open.isNotEmpty()) item {
+        if (k == Kind.groceries) AISLES.keys.forEach { a ->
+            val l = open.filter { (it.aisle ?: guessAisle(it.title)) == a }
+            if (l.isNotEmpty()) item {
+                Text(a, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(6.dp))
+                Card { l.forEachIndexed { n, i -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); ItemRow(s, k, i) { edit = it } } }
+            }
+        } else if (open.isNotEmpty()) item {
             Card { open.forEachIndexed { n, i -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); ItemRow(s, k, i) { edit = it } } }
         }
         if (done.isNotEmpty()) item {
@@ -673,10 +722,13 @@ fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete:
             if (k.hasDate) OutlinedButton({ picking = true }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.DateRange, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(it.date?.let(::whenText) ?: "Add date")
             }
+            if (k.repeats) Choice("Repeat", REPEAT.keys.toList(), it.every ?: "", { r -> REPEAT[r]!! }) { r ->
+                it = it.copy(every = r.ifEmpty { null }, date = it.date ?: if (r.isNotEmpty()) Timestamp.now() else null) }
+            if (k == Kind.groceries) Choice("Aisle", AISLES.keys.toList(), it.aisle ?: guessAisle(it.title), { a -> a }) { a -> it = it.copy(aisle = a) }
             if (k == Kind.bills) OutlinedTextField(amount, { v -> amount = v }, Modifier.fillMaxWidth(), label = { Text("Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-            OutlinedTextField(it.note, { v -> it = it.copy(note = v) }, Modifier.fillMaxWidth(), label = { Text(if (k == Kind.notes) "Note" else "Notes") },
-                minLines = if (k == Kind.notes) 8 else 3)
+            OutlinedTextField(it.note, { v -> it = it.copy(note = v) }, Modifier.fillMaxWidth(), label = { Text(if (k.isNote) "Note" else "Notes") },
+                minLines = if (k.isNote) 8 else 3)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 delete?.let { d -> TextButton({ d(); close() }) { Icon(Icons.Filled.Delete, null); Spacer(Modifier.width(6.dp)); Text("Delete") } }
                 Spacer(Modifier.weight(1f))
@@ -762,5 +814,15 @@ fun HouseholdScreen(s: Store) {
             }
         }
         TextButton({ auth.signOut() }) { Icon(Icons.AutoMirrored.Filled.ExitToApp, null); Spacer(Modifier.width(6.dp)); Text("Sign out") }
+    }
+}
+
+@Composable
+fun Choice(label: String, options: List<String>, value: String, name: (String) -> String, pick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.outline)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { o -> FilterChip(o == value, { pick(o) }, { Text(name(o)) }) }
+        }
     }
 }
