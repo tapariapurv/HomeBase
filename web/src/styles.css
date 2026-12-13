@@ -1,0 +1,45 @@
+:root { --bg:#f6f5f3; --card:#fff; --ink:#1c1b1a; --muted:#8a8580; --line:#ebe8e4; --accent:#f97316; color-scheme: light dark;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; color: var(--ink); background: var(--bg); }
+@media (prefers-color-scheme: dark) { :root { --bg:#151413; --card:#1f1e1c; --ink:#f2efea; --muted:#8f8a84; --line:#2c2a27; } }
+* { box-sizing: border-box; } body { margin: 0; }
+h1 { font-size: 28px; margin: 0 0 16px; letter-spacing: -.02em; } h3 { margin: 0 0 8px; font-size: 15px; }
+input, textarea, button { font: inherit; color: inherit; }
+input, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); outline: none; }
+input:focus, textarea:focus { border-color: var(--accent); }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+button { padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer;
+  transition: transform .12s ease-out, background-color .15s; }
+button:active { transform: scale(.97); } button:disabled { opacity: .5; }
+.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.danger { color: #dc2626; } .link { border: 0; background: none; color: var(--muted); }
+.muted { color: var(--muted); } .err { color: #dc2626; margin: 0; } .cap { text-transform: capitalize; } .grow { flex: 1; min-width: 0; }
+.center { min-height: 100vh; display: grid; place-items: center; padding: 16px; } .center-text { text-align: center; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.auth { width: min(380px, 100%); display: grid; gap: 10px; } .auth h3 { margin-top: 10px; }
+.shell { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
+nav { padding: 20px 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; height: 100vh; }
+nav h2 { font-size: 17px; margin: 0 10px 14px; }
+nav button { border: 0; background: none; text-align: left; display: flex; gap: 10px; align-items: center; }
+nav button span { width: 20px; text-align: center; } nav button em { margin-left: auto; font-style: normal; color: var(--muted); font-size: 13px; }
+nav button.on { background: var(--card); box-shadow: 0 1px 2px #0001; font-weight: 600; }
+main { padding: 28px clamp(16px, 4vw, 48px); max-width: 960px; width: 100%; }
+.grid, .meals { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 7px 0; justify-content: space-between; }
+.row + .row { border-top: 1px solid var(--line); }
+.meals .row input { border: 0; background: none; padding: 4px 0; text-align: right; }
+.meals .row span { width: 80px; flex: none; }
+.bar { display: flex; gap: 8px; align-items: center; } .bar h1 { flex: 1; margin: 0; } header.bar { margin-bottom: 14px; }
+.quick { margin-bottom: 14px; background: var(--card); }
+.list { padding: 4px 16px; } .item { justify-content: flex-start; cursor: pointer; } .item.done .grow { opacity: .45; text-decoration: line-through; }
+code { font-size: 17px; letter-spacing: .12em; font-weight: 700; }
+.scrim { position: fixed; inset: 0; background: #0006; display: grid; place-items: center; padding: 16px; animation: fade .15s ease-out; }
+.sheet { width: min(480px, 100%); display: grid; gap: 10px; animation: rise .2s cubic-bezier(.2,.8,.2,1); }
+@keyframes fade { from { opacity: 0 } } @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.98) } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (max-width: 720px) {
+  .shell { grid-template-columns: 1fr; }
+  nav { position: fixed; bottom: 0; top: auto; height: auto; width: 100%; flex-direction: row; overflow-x: auto; border: 0; border-top: 1px solid var(--line);
+    background: var(--bg); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); z-index: 1; }
+  nav h2, nav button em { display: none; } nav button { flex-direction: column; gap: 0; font-size: 11px; padding: 6px 10px; flex: none; }
+  main { padding-bottom: 100px; }
+}

@@ -1,0 +1,2 @@
+{ "name": "HomeBase", "short_name": "HomeBase", "start_url": "/", "display": "standalone",
+  "background_color": "#f6f5f3", "theme_color": "#f97316" }

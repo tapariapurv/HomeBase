@@ -3,3 +3,11 @@ GoogleService-Info.plist
 functions/node_modules
 .DS_Store
 build/
+web/node_modules
+web/dist
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/app/google-services.json
+.firebase

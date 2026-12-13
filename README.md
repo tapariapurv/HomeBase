@@ -1,24 +1,26 @@
 # HomeBase
 
-A household app: meal plan, tasks, reminders, groceries, notes, bills and a calendar, synced with Firebase.
-Runs on iPad, iPhone (iOS 15+) and Mac (Catalyst, macOS 12+). Siri and Shortcuts need iOS 16+.
+Household app: daily meals, tasks, reminders, groceries, notes, bills and a family calendar, synced through Firebase.
 
-## Setup (one time)
-1. Create a project in the Firebase console and upgrade it to the **Blaze** plan (Cloud Functions need it).
-2. Turn on **Authentication → Email/Password** and create a **Firestore** database.
-3. Add an iOS app with bundle ID `com.purvt.HomeBase`, then download `GoogleService-Info.plist` into `HomeBase/`.
-4. Install the email extension so join codes reach the owner: `firebase ext:install firebase/firestore-send-email` (collection `mail`, plus your SMTP details).
-5. Deploy: `cd functions && npm i && cd .. && firebase use <project-id> && firebase deploy --only firestore:rules,functions`
-6. `xcodegen && open HomeBase.xcodeproj`, then set your signing team and run.
+| Platform | Where | Notes |
+|---|---|---|
+| iPhone / iPad / Mac (Catalyst) | `HomeBase/`, `Shared/` | iOS 16+, Siri/Shortcuts (`Intents.swift`), push |
+| Widgets (home + lock screen) | `Widgets/` | Same code for iOS and watchOS widget extensions |
+| Apple Watch | `WatchApp/` | watchOS 9+, syncs through the iPhone (WatchConnectivity) |
+| Web | `web/` | React + Vite, live at https://homebase-hh-f9bcf8.web.app |
+| Android | `android/` | Compose + Glance widget, minSdk 26 |
+| Backend | `functions/`, `firestore.rules` | Join-by-OTP, push on new items, due alerts |
 
-## Joining a household
-- **Same login:** sign in with the owner's email and password on any device.
-- **Own login:** create an account, go to Household and enter the 8-character code from the owner's Household screen. The owner gets a 6-digit code by email and gives it to you.
+Firebase project: `homebase-hh-f9bcf8` (Firestore, rules, indexes and Hosting are deployed).
 
-## Layout
-- `HomeBase/App.swift`: app entry, auth, onboarding and the join flow
-- `HomeBase/Data.swift`: models and live Firestore sync
-- `HomeBase/Views.swift`: all screens
-- `HomeBase/Intents.swift`: Siri and Shortcuts actions
-- `functions/index.js`: requestJoin and confirmJoin (OTP)
-- `firestore.rules`: only household members can read or write their data
+## Still needs doing in the Firebase console
+1. **Authentication → Sign-in method → Email/Password → Enable.**
+2. **Upgrade to Blaze** (needed for Cloud Functions), then:
+   - install the **Trigger Email** extension (collection `mail`) so join OTPs get emailed
+   - `firebase deploy --only functions`
+3. **Push on iOS:** upload an APNs key under Project settings → Cloud Messaging.
+
+## Build
+- Apple: `xcodegen && open HomeBase.xcodeproj` (set your team; App Group `group.com.purvt.HomeBase`).
+- Web: `cd web && npm i && npm run build && firebase deploy --only hosting`
+- Android: `cd android && ./gradlew assembleDebug`
