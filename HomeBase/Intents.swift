@@ -3,9 +3,8 @@ import FirebaseCore
 import FirebaseAuth
 import FirebaseFirestore
 
-// Siri + Shortcuts via App Intents (iOS 16+). On iOS 15 the app works but has no Siri actions.
+// Siri + Shortcuts via App Intents.
 
-@available(iOS 16, *)
 extension Kind: AppEnum {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "List"
     static let caseDisplayRepresentations: [Kind: DisplayRepresentation] = [
@@ -14,7 +13,6 @@ extension Kind: AppEnum {
     ]
 }
 
-@available(iOS 16, *)
 enum MealSlot: String, AppEnum {
     case breakfast, lunch, dinner
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Meal"
@@ -23,7 +21,6 @@ enum MealSlot: String, AppEnum {
     ]
 }
 
-@available(iOS 16, *)
 enum Backend {
     static func household() async throws -> DocumentReference {
         if FirebaseApp.app() == nil { FirebaseApp.configure() }
@@ -46,7 +43,6 @@ enum Backend {
     }
 }
 
-@available(iOS 16, *)
 struct AddItemIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Item"
     static let description = IntentDescription("Add a task, reminder, grocery, note, bill or event to HomeBase.")
@@ -59,15 +55,13 @@ struct AddItemIntent: AppIntent {
         Summary("Add \(\.$title) to \(\.$kind)") { \.$date; \.$amount; \.$note }
     }
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let item = Item(title: title, note: note ?? "", date: date ?? (kind.dateRequired ? .now : nil), amount: amount)
-        let ref = try await Backend.household().collection(kind.rawValue).document()
-        try await ref.setData(Firestore.Encoder().encode(item))
-        if kind == .reminders { Notify.schedule(ref.documentID, item) }
+        let item = Item(title: title, note: note ?? "", date: date ?? (kind.dateRequired ? .now : nil), amount: amount,
+                        by: Auth.auth().currentUser?.uid)
+        try await Backend.household().collection(kind.rawValue).document().setData(Firestore.Encoder().encode(item))
         return .result(dialog: "Added \(title) to \(kind.title).")
     }
 }
 
-@available(iOS 16, *)
 struct ListItemsIntent: AppIntent {
     static let title: LocalizedStringResource = "Show List"
     static let description = IntentDescription("Read out open items from a HomeBase list.")
@@ -80,7 +74,6 @@ struct ListItemsIntent: AppIntent {
     }
 }
 
-@available(iOS 16, *)
 struct CompleteItemIntent: AppIntent {
     static let title: LocalizedStringResource = "Complete Item"
     static let description = IntentDescription("Check off a task, reminder, grocery or bill by name.")
@@ -96,7 +89,6 @@ struct CompleteItemIntent: AppIntent {
     }
 }
 
-@available(iOS 16, *)
 struct ClearBoughtIntent: AppIntent {
     static let title: LocalizedStringResource = "Clear Bought Groceries"
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -106,7 +98,6 @@ struct ClearBoughtIntent: AppIntent {
     }
 }
 
-@available(iOS 16, *)
 struct SetMealIntent: AppIntent {
     static let title: LocalizedStringResource = "Plan a Meal"
     static let description = IntentDescription("Set breakfast, lunch or dinner for a day.")
@@ -116,12 +107,11 @@ struct SetMealIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Set \(\.$slot) to \(\.$dish)") { \.$day } }
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let d = day ?? .now
-        try await Backend.household().collection("meals").document(Meals.key(d)).setData([slot.rawValue: dish], merge: true)
+        try await Backend.household().collection("meals").document(dayKey(d)).setData([slot.rawValue: dish], merge: true)
         return .result(dialog: "\(slot.rawValue.capitalized) on \(d.formatted(.dateTime.weekday(.wide))) is \(dish).")
     }
 }
 
-@available(iOS 16, *)
 struct GetMealsIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Meals"
     static let description = IntentDescription("Hear the meal plan for a day.")
@@ -129,7 +119,7 @@ struct GetMealsIntent: AppIntent {
     @Parameter(title: "Meal") var slot: MealSlot?
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let d = day ?? .now
-        let data = try await Backend.household().collection("meals").document(Meals.key(d)).getDocument().data() ?? [:]
+        let data = try await Backend.household().collection("meals").document(dayKey(d)).getDocument().data() ?? [:]
         let slots = slot.map { [$0] } ?? [.breakfast, .lunch, .dinner]
         let text = slots.map { s in "\(s.rawValue.capitalized): \((data[s.rawValue] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "not planned")" }
             .joined(separator: "\n")
@@ -137,24 +127,22 @@ struct GetMealsIntent: AppIntent {
     }
 }
 
-@available(iOS 16, *)
 struct DinnerTonightIntent: AppIntent {
     static let title: LocalizedStringResource = "What's for Dinner"
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let data = try await Backend.household().collection("meals").document(Meals.key(.now)).getDocument().data()
+        let data = try await Backend.household().collection("meals").document(dayKey(.now)).getDocument().data()
         let dish = (data?["dinner"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let text = dish.map { "Dinner tonight is \($0)." } ?? "Nothing's planned for dinner tonight."
         return .result(value: dish ?? "", dialog: IntentDialog(stringLiteral: text))
     }
 }
 
-@available(iOS 16, *)
 struct TodaySummaryIntent: AppIntent {
     static let title: LocalizedStringResource = "Today's Summary"
     static let description = IntentDescription("Meals, tasks, reminders and bills due today.")
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now))!
-        let meals = try await Backend.household().collection("meals").document(Meals.key(.now)).getDocument().data() ?? [:]
+        let meals = try await Backend.household().collection("meals").document(dayKey(.now)).getDocument().data() ?? [:]
         var lines = ["breakfast", "lunch", "dinner"].compactMap { s in (meals[s] as? String).flatMap { $0.isEmpty ? nil : "\(s.capitalized): \($0)" } }
         let tasks = try await Backend.open(.tasks)
         if !tasks.isEmpty { lines.append("\(tasks.count) open tasks") }
@@ -167,7 +155,6 @@ struct TodaySummaryIntent: AppIntent {
     }
 }
 
-@available(iOS 16, *)
 struct HomeBaseShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AddItemIntent(), phrases: [

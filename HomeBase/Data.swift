@@ -1,7 +1,8 @@
 import Foundation
 import Combine
+import WidgetKit
+import FirebaseAuth
 import FirebaseFirestore
-import UserNotifications
 
 /// One shape for every list feature; `Kind` decides which fields show.
 struct Item: Codable, Identifiable, Hashable {
@@ -12,26 +13,7 @@ struct Item: Codable, Identifiable, Hashable {
     var done = false
     var amount: Double?
     var createdAt = Date()
-}
-
-enum Kind: String, CaseIterable, Identifiable {
-    case tasks, reminders, groceries, notes, bills, events
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .tasks: "Tasks"; case .reminders: "Reminders"; case .groceries: "Groceries"
-        case .notes: "Notes"; case .bills: "Bills"; case .events: "Calendar"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .tasks: "checklist"; case .reminders: "bell"; case .groceries: "cart"
-        case .notes: "note.text"; case .bills: "creditcard"; case .events: "calendar"
-        }
-    }
-    var hasDate: Bool { self != .notes && self != .groceries }
-    var dateRequired: Bool { self == .reminders || self == .events || self == .bills }
-    var checkable: Bool { self != .notes && self != .events }
+    var by: String? // creator uid, so push skips them
 }
 
 final class Live: ObservableObject {
@@ -48,14 +30,13 @@ final class Live: ObservableObject {
         }
     }
     deinit { reg?.remove() }
-    @discardableResult func save(_ item: Item) -> String? {
-        if let id = item.id { try? ref.document(id).setData(from: item); return id }
-        return (try? ref.addDocument(from: item))?.documentID
+    func save(_ item: Item) {
+        if let id = item.id { try? ref.document(id).setData(from: item); return }
+        var i = item; i.by = Auth.auth().currentUser?.uid
+        _ = try? ref.addDocument(from: i)
     }
     func delete(_ item: Item) { if let id = item.id { ref.document(id).delete() } }
 }
-
-struct DayMeals: Codable { var breakfast = ""; var lunch = ""; var dinner = "" }
 
 final class Meals: ObservableObject {
     @Published var days: [String: DayMeals] = [:]
@@ -70,12 +51,9 @@ final class Meals: ObservableObject {
     }
     deinit { reg?.remove() }
     func set(_ key: String, _ m: DayMeals) { try? ref.document(key).setData(from: m) }
-
-    static let fmt: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }()
-    static func key(_ d: Date) -> String { fmt.string(from: d) }
 }
 
-/// Holds every live list; re-publishes their changes so the Today screen refreshes.
+/// Holds every live list; re-publishes changes for Today, and mirrors a snapshot to widgets + watch.
 final class Store: ObservableObject {
     let lists: [Kind: Live]
     let meals: Meals
@@ -85,23 +63,22 @@ final class Store: ObservableObject {
         meals = Meals(hid)
         subs = lists.values.map { $0.objectWillChange.sink { [weak self] in self?.objectWillChange.send() } }
             + [meals.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }]
+        subs.append(objectWillChange.debounce(for: .seconds(1), scheduler: RunLoop.main).sink { [weak self] in self?.publish() })
     }
     subscript(_ k: Kind) -> Live { lists[k]! }
-}
 
-// ponytail: local notification only fires on the device that saved the reminder; add FCM push for all members if needed.
-enum Notify {
-    static func schedule(_ id: String, _ item: Item) {
-        let c = UNUserNotificationCenter.current()
-        c.removePendingNotificationRequests(withIdentifiers: [id])
-        guard let d = item.date, d > .now, !item.done else { return }
-        c.requestAuthorization(options: [.alert, .sound]) { ok, _ in
-            guard ok else { return }
-            let content = UNMutableNotificationContent()
-            content.title = item.title; content.body = item.note; content.sound = .default
-            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d)
-            c.add(UNNotificationRequest(identifier: id, content: content,
-                                        trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+    private func publish() {
+        var s = Snapshot()
+        for d in [Date.now, .now.addingTimeInterval(86400)] { s.meals[dayKey(d)] = meals.days[dayKey(d)] }
+        let start = Calendar.current.startOfDay(for: .now)
+        for (k, live) in lists where k != .notes {
+            s.lists[k.rawValue] = live.items.filter { !$0.done && (k != .events || ($0.date ?? .now) >= start) }
+                .prefix(20).map { SnapItem(id: $0.id ?? "", title: $0.title, date: $0.date, amount: $0.amount) }
         }
+        s.save()
+        WidgetCenter.shared.reloadAllTimelines()
+        #if !targetEnvironment(macCatalyst)
+        PhoneLink.shared.push(s)
+        #endif
     }
 }

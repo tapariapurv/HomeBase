@@ -50,7 +50,7 @@ struct MainView: View {
 struct TodayView: View {
     @ObservedObject var store: Store
     var body: some View {
-        let m = store.meals.days[Meals.key(.now)] ?? DayMeals()
+        let m = store.meals.days[dayKey(.now)] ?? DayMeals()
         let start = Calendar.current.startOfDay(for: .now), week = Date.now.addingTimeInterval(7 * 86400)
         let upcoming = (store[.events].items + store[.reminders].items.filter { !$0.done })
             .filter { $0.date.map { $0 >= start && $0 <= week } ?? false }
@@ -86,7 +86,7 @@ struct MealsView: View {
         List {
             ForEach(0..<14, id: \.self) { offset in
                 let day = Calendar.current.date(byAdding: .day, value: offset, to: .now)!
-                let key = Meals.key(day)
+                let key = dayKey(day)
                 let m = meals.days[key] ?? DayMeals()
                 Section(offset == 0 ? "Today" : day.formatted(.dateTime.weekday(.wide).month().day())) {
                     MealField(label: "Breakfast", value: m.breakfast) { var n = m; n.breakfast = $0; meals.set(key, n) }
@@ -145,9 +145,7 @@ struct ItemsView: View {
         .sheet(item: $editing) { ItemEditor(kind: kind, item: $0, save: save) }
     }
 
-    func save(_ item: Item) {
-        if let id = live.save(item), kind == .reminders { Notify.schedule(id, item) }
-    }
+    func save(_ item: Item) { live.save(item) }
 
     func row(_ item: Item) -> some View {
         HStack(spacing: 12) {
@@ -227,7 +225,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Row(title: "Join code") { Text(h.joinCode).font(.title3.monospaced()).textSelection(.enabled) }
-                    Button { UIPasteboard.general.string = h.joinCode } label: { Label("Copy Code", systemImage: "doc.on.doc") }
+                    ShareLink(item: "Join our HomeBase household with code \(h.joinCode)")
                 } footer: {
                     Text("New members enter this code; a 6-digit verification code is then emailed to the owner.")
                 }

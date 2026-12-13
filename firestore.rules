@@ -7,6 +7,8 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow read: if request.auth.uid == uid;
+      allow update: if request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmTokens']);
       // Only point yourself at a household you're already a member of (created in the same batch).
       allow create, update: if request.auth.uid == uid
         && request.auth.uid in getAfter(/databases/$(db)/documents/households/$(request.resource.data.householdId)).data.members;

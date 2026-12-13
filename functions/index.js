@@ -57,3 +57,46 @@ exports.confirmJoin = onCall(async (req) => {
     return { ok: true };
   });
 });
+
+// ---- Push notifications (FCM). Tokens: users/{uid}.fcmTokens (written by each app).
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const LABEL = { tasks: "Tasks", reminders: "Reminders", groceries: "Groceries", notes: "Notes", bills: "Bills", events: "Calendar" };
+
+async function notify(hid, title, body, exceptUid) {
+  const hh = await db.doc(`households/${hid}`).get();
+  const uids = (hh.get("members") || []).filter((u) => u !== exceptUid);
+  if (!uids.length) return;
+  const users = await db.getAll(...uids.map((u) => db.doc(`users/${u}`)));
+  const tokens = users.flatMap((u) => u.get("fcmTokens") || []);
+  if (!tokens.length) return;
+  const res = await admin.messaging().sendEachForMulticast({
+    tokens, notification: { title, body }, apns: { payload: { aps: { sound: "default" } } },
+  });
+  const dead = tokens.filter((_, i) => /not-registered|invalid-registration/.test(res.responses[i].error?.code || ""));
+  if (dead.length) {
+    await Promise.all(users.map((u) => u.ref.update({ fcmTokens: admin.firestore.FieldValue.arrayRemove(...dead) })));
+  }
+}
+
+// Tell the rest of the household when someone adds something.
+exports.onItemCreated = onDocumentCreated("households/{hid}/{col}/{doc}", async (e) => {
+  const { hid, col } = e.params;
+  if (!LABEL[col] || !e.data) return;
+  const d = e.data.data();
+  await notify(hid, `New in ${LABEL[col]}`, d.title, d.by);
+});
+
+// Fire reminders/events when due, to every member's devices.
+exports.dueAlerts = onSchedule("every 1 minutes", async () => {
+  const now = admin.firestore.Timestamp.now();
+  const from = admin.firestore.Timestamp.fromMillis(now.toMillis() - 5 * 60e3);
+  for (const col of ["reminders", "events"]) {
+    const q = await db.collectionGroup(col).where("date", ">", from).where("date", "<=", now).get();
+    for (const doc of q.docs) {
+      if (doc.get("alerted") || doc.get("done")) continue;
+      await doc.ref.update({ alerted: true });
+      await notify(doc.ref.parent.parent.id, col === "reminders" ? "Reminder" : "Starting now", doc.get("title"));
+    }
+  }
+});

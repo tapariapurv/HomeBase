@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "185406741179",
+    "project_id": "homebase-hh-f9bcf8",
+    "storage_bucket": "homebase-hh-f9bcf8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:185406741179:android:548f894e763b2433cee79e",
+        "android_client_info": {
+          "package_name": "com.purvt.homebase"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDkqz9ZTzOnUZxyhkjRfUIn-rmgqRWbSFU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -2,7 +2,14 @@ name: HomeBase
 options:
   bundleIdPrefix: com.purvt
   deploymentTarget:
-    iOS: "15.0"
+    iOS: "16.0"
+    watchOS: "9.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"
+    GENERATE_INFOPLIST_FILE: YES
 packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
@@ -11,19 +18,24 @@ targets:
   HomeBase:
     type: application
     platform: iOS
-    sources: [HomeBase]
+    sources: [HomeBase, Shared]
+    info:
+      path: HomeBase/Info.plist
+      properties:
+        UIBackgroundModes: [remote-notification]
+    entitlements:
+      path: HomeBase/HomeBase.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.com.purvt.HomeBase]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.purvt.HomeBase
         TARGETED_DEVICE_FAMILY: "1,2,6"
         SUPPORTS_MACCATALYST: YES
-        SWIFT_VERSION: "5.0"
-        GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: HomeBase
-        MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
     dependencies:
       - package: Firebase
         product: FirebaseAuth
@@ -31,3 +43,60 @@ targets:
         product: FirebaseFirestore
       - package: Firebase
         product: FirebaseFunctions
+      - package: Firebase
+        product: FirebaseMessaging
+      - target: HomeBaseWidgets
+        platformFilter: ios
+      - target: HomeBaseWatch
+        platformFilter: ios
+  HomeBaseWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    info:
+      path: Config/Widgets-Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Config/Widgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.purvt.HomeBase]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.purvt.HomeBase.Widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_CFBundleDisplayName: HomeBase
+  HomeBaseWatch:
+    type: application
+    platform: watchOS
+    sources: [WatchApp, Shared]
+    entitlements:
+      path: Config/Watch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.purvt.HomeBase]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.purvt.HomeBase.watchkitapp
+        INFOPLIST_KEY_CFBundleDisplayName: HomeBase
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.purvt.HomeBase
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+    dependencies:
+      - target: HomeBaseWatchWidgets
+  HomeBaseWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources: [Widgets, Shared]
+    info:
+      path: Config/WatchWidgets-Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Config/WatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.purvt.HomeBase]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.purvt.HomeBase.watchkitapp.Widgets
+        INFOPLIST_KEY_CFBundleDisplayName: HomeBase
