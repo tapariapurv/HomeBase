@@ -109,7 +109,7 @@ function tick() {
     parse(r).filter((x) => x.document).forEach(({ document: d }) => {
       const f = fields(d), hid = d.name.split('/')[6];
       if (type !== 'new' && type !== 'day' && f.done) return;
-      if (type === 'day') { (day[hid] ??= {})[k] = (day[hid][k] || 0) + 1; return; }
+      if (type === 'day') { (day[hid] = day[hid] || {})[k] = (day[hid][k] || 0) + 1; return; }
       if (type === 'new') notify(cache, hid, `New in ${LABEL[k]}`, f.title, f.by);
       else if (type === 'bill') notify(cache, hid, 'Bill due in 3 days', f.amount != null ? `${f.title} · ${f.amount.toFixed(2)}` : f.title);
       else notify(cache, hid, k === 'reminders' ? 'Reminder' : 'Starting now', f.title);
