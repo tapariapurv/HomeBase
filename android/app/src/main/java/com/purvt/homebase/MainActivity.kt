@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -183,11 +185,13 @@ fun HomeTheme(content: @Composable () -> Unit) {
     val scheme = if (dark) darkColorScheme(
         primary = Color(0xFFE07A55), onPrimary = Color.White, background = Color(0xFF15120F), surface = Color(0xFF1E1A16),
         onBackground = Color(0xFFF3EDE4), onSurface = Color(0xFFF3EDE4), error = Color(0xFFE0707A),
+        secondaryContainer = Color(0xFF3A2A22), onSecondaryContainer = Color(0xFFF3EDE4),
         surfaceContainer = Color(0xFF1E1A16), surfaceContainerLow = Color(0xFF1E1A16), surfaceContainerHigh = Color(0xFF2A241F),
         outline = Color(0xFF968C7F), outlineVariant = Color(0xFF2E2822),
     ) else lightColorScheme(
         primary = Brand, onPrimary = Color.White, background = Color(0xFFF6F1E9), surface = Color(0xFFFFFDF9),
         onBackground = Color(0xFF221D17), onSurface = Color(0xFF221D17), error = Color(0xFFC2414B),
+        secondaryContainer = Color(0xFFF3E0D6), onSecondaryContainer = Color(0xFF221D17),
         surfaceContainer = Color(0xFFFFFDF9), surfaceContainerLow = Color(0xFFFFFDF9), surfaceContainerHigh = Color(0xFFEFE8DC),
         outline = Color(0xFF8C8377), outlineVariant = Color(0xFFE6DDCF),
     )
@@ -312,7 +316,7 @@ fun AuthScreen() {
     val scope = rememberCoroutineScope()
     fun run(f: suspend () -> Unit) = scope.launch { msg = runCatching { f() }.exceptionOrNull()?.message ?: msg }
     AuthPane {
-        Tile(Icons.Filled.Home, Brand, 56)
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(72.dp).clip(Arch).background(Brand))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (creating) "Create your account" else "Welcome back", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Text("Meals, lists, bills and plans, shared with everyone at home.", color = MaterialTheme.colorScheme.outline)
@@ -435,7 +439,7 @@ fun MainScreen(hid: String) {
     BoxWithConstraints {
         if (maxWidth >= 600.dp) Row(Modifier.fillMaxSize()) {
             NavigationRail(Modifier.systemBarsPadding(), containerColor = MaterialTheme.colorScheme.background) {
-                Spacer(Modifier.height(12.dp)); Tile(Icons.Filled.Home, Brand, 36); Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp)); Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(40.dp).clip(Arch).background(Brand)); Spacer(Modifier.height(20.dp))
                 tabs.forEach { (r, t, i) -> NavigationRailItem(sel(r), { route = r }, { Icon(i, null) }, label = { Text(t) }) }
             }
             content(Modifier.weight(1f).systemBarsPadding())
