@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function isMember(hid) {
+      return request.auth != null
+        && request.auth.uid in get(/databases/$(db)/documents/households/$(hid)).data.members;
+    }
+    match /users/{uid} {
+      allow read: if request.auth.uid == uid;
+      // Only point yourself at a household you're already a member of (created in the same batch).
+      allow create, update: if request.auth.uid == uid
+        && request.auth.uid in getAfter(/databases/$(db)/documents/households/$(request.resource.data.householdId)).data.members;
+    }
+    match /households/{hid} {
+      allow read: if isMember(hid);
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.members == [request.auth.uid];
+      allow update: if isMember(hid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      // Members join only via Cloud Functions (OTP); joinRequests are server-only.
+      match /{col}/{doc} {
+        allow read, write: if col != 'joinRequests' && isMember(hid);
+      }
+    }
+    // `mail` (Trigger Email extension) is server-only: default deny.
+  }
+}

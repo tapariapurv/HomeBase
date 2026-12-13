@@ -1,0 +1,147 @@
+import SwiftUI
+import FirebaseCore
+import FirebaseAuth
+import FirebaseFirestore
+import FirebaseFunctions
+
+@main struct HomeBaseApp: App {
+    let configured = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
+    init() { if configured { FirebaseApp.configure() } }
+    var body: some Scene {
+        WindowGroup {
+            if configured { RootView() } else {
+                EmptyState(title: "Firebase not configured", icon: "exclamationmark.icloud")
+            }
+        }
+    }
+}
+
+struct Household: Codable { var name: String; var ownerEmail: String; var joinCode: String; var members: [String] }
+
+struct AppError: LocalizedError { let errorDescription: String? }
+
+final class Session: ObservableObject {
+    @Published var user: User?
+    @Published var householdId: String?
+    @Published var household: Household?
+    @Published var loading = true
+    private let db = Firestore.firestore()
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    private var userReg: ListenerRegistration?
+    private var hhReg: ListenerRegistration?
+
+    init() { authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, u in self?.userChanged(u) } }
+
+    private func userChanged(_ u: User?) {
+        user = u; userReg?.remove(); hhReg?.remove(); householdId = nil; household = nil
+        guard let u else { loading = false; return }
+        loading = true
+        userReg = db.collection("users").document(u.uid).addSnapshotListener { [weak self] snap, _ in
+            guard let self else { return }
+            let hid = snap?.data()?["householdId"] as? String
+            if hid != householdId {
+                householdId = hid; household = nil; hhReg?.remove()
+                if let hid {
+                    hhReg = db.collection("households").document(hid).addSnapshotListener { [weak self] s, _ in
+                        self?.household = try? s?.data(as: Household.self)
+                    }
+                }
+            }
+            loading = false
+        }
+    }
+
+    func createHousehold(_ name: String) async throws {
+        guard let user else { return }
+        let ref = db.collection("households").document()
+        let code = String((0..<8).map { _ in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".randomElement()! })
+        let batch = db.batch()
+        batch.setData(["name": name, "ownerUid": user.uid, "ownerEmail": user.email ?? "",
+                       "joinCode": code, "members": [user.uid]], forDocument: ref)
+        batch.setData(["householdId": ref.documentID], forDocument: db.collection("users").document(user.uid))
+        try await batch.commit()
+    }
+
+    // Join flow: requestJoin emails an OTP to the household owner; confirmJoin verifies it (see functions/index.js).
+    func requestJoin(code: String) async throws {
+        _ = try await Functions.functions().httpsCallable("requestJoin").call(["code": code])
+    }
+    func confirmJoin(code: String, otp: String) async throws {
+        let r = try await Functions.functions().httpsCallable("confirmJoin").call(["code": code, "otp": otp])
+        guard (r.data as? [String: Any])?["ok"] as? Bool == true else { throw AppError(errorDescription: "Wrong code. Try again.") }
+    }
+}
+
+struct RootView: View {
+    @StateObject private var session = Session()
+    var body: some View {
+        Group {
+            if session.loading { ProgressView() }
+            else if session.user == nil { AuthView() }
+            else if let hid = session.householdId { MainView(hid: hid).id(hid) }
+            else { OnboardingView() }
+        }
+        .environmentObject(session)
+    }
+}
+
+struct AuthView: View {
+    @State private var email = ""
+    @State private var password = ""
+    @State private var error: String?
+    var body: some View {
+        Form {
+            Section {
+                Text("HomeBase").font(.largeTitle.bold())
+                Text("Sign in with the household email to share its data, or with your own email and join using a code.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                TextField("Email", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never)
+                SecureField("Password", text: $password).textContentType(.password)
+            }
+            Section {
+                Button("Sign In") { run { try await Auth.auth().signIn(withEmail: email, password: password) } }
+                Button("Create Account") { run { try await Auth.auth().createUser(withEmail: email, password: password) } }
+                Button("Forgot Password") { run { try await Auth.auth().sendPasswordReset(withEmail: email); error = "Reset email sent." } }
+            }.disabled(email.isEmpty)
+            if let error { Text(error).foregroundStyle(.red) }
+        }
+        .frame(maxWidth: 520)
+    }
+    func run(_ f: @escaping () async throws -> Void) { Task { do { error = nil; try await f() } catch { self.error = error.localizedDescription } } }
+}
+
+struct OnboardingView: View {
+    @EnvironmentObject var session: Session
+    @State private var name = ""
+    @State private var code = ""
+    @State private var otp = ""
+    @State private var sent = false
+    @State private var busy = false
+    @State private var message: String?
+    var body: some View {
+        Form {
+            Section("Start a new household") {
+                TextField("Household name", text: $name)
+                Button("Create Household") { run { try await session.createHousehold(name) } }.disabled(name.isEmpty || busy)
+            }
+            Section {
+                TextField("Household code", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                Button(sent ? "Resend Code to Owner" : "Send Verification Code to Owner") {
+                    run { try await session.requestJoin(code: code); sent = true; message = "Ask the owner for the 6-digit code emailed to them." }
+                }.disabled(code.count < 8 || busy)
+                if sent {
+                    TextField("6-digit code", text: $otp).keyboardType(.numberPad)
+                    Button("Join Household") { run { try await session.confirmJoin(code: code, otp: otp) } }.disabled(otp.count != 6 || busy)
+                }
+            } header: { Text("Join an existing household") }
+            if let message { Text(message).foregroundStyle(.secondary) }
+            Button("Sign Out", role: .destructive) { try? Auth.auth().signOut() }
+        }
+        .frame(maxWidth: 560)
+    }
+    func run(_ f: @escaping () async throws -> Void) {
+        Task { busy = true; defer { busy = false }; do { try await f() } catch { message = error.localizedDescription } }
+    }
+}
