@@ -6,6 +6,26 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import android.content.Intent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -46,13 +66,17 @@ import java.util.*
 
 // Same Firestore model as iOS/web: households/{hid}/{kind}/{id}, households/{hid}/meals/{yyyy-MM-dd}.
 
-enum class Kind(val title: String, val emoji: String) {
-    tasks("Tasks", "✓"), reminders("Reminders", "🔔"), groceries("Groceries", "🛒"),
-    notes("Notes", "📝"), bills("Bills", "💳"), events("Calendar", "📅");
+// Colours match web (App.jsx KINDS) and iOS (Shared.swift).
+enum class Kind(val title: String, val one: String, val color: Color, val icon: ImageVector?) {
+    tasks("Tasks", "task", Color(0xFF3B82F6), Icons.Filled.CheckCircle), reminders("Reminders", "reminder", Color(0xFFF97316), Icons.Filled.Notifications),
+    groceries("Groceries", "item", Color(0xFF16A34A), Icons.Filled.ShoppingCart), notes("Notes", "note", Color(0xFFEAB308), Icons.Filled.Edit),
+    bills("Bills", "bill", Color(0xFF8B5CF6), null), events("Calendar", "event", Color(0xFFEF4444), Icons.Filled.DateRange);
     val hasDate get() = this != notes && this != groceries
     val dateRequired get() = this == reminders || this == events || this == bills
     val checkable get() = this != notes && this != events
 }
+val Brand = Color(0xFF5B5BD6)
+val MealColor = Color(0xFF14B8A6)
 
 data class Item(val id: String? = null, val title: String = "", val note: String = "", val date: Timestamp? = null,
                 val done: Boolean = false, val amount: Double? = null, val createdAt: Timestamp = Timestamp.now())
@@ -123,8 +147,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-        setContent { MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { Surface { Root() } } }
+        setContent { HomeTheme { Surface(color = MaterialTheme.colorScheme.background) { Root() } } }
     }
+}
+
+@Composable
+fun HomeTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val scheme = if (dark) darkColorScheme(
+        primary = Color(0xFF7C7CF0), onPrimary = Color.White, background = Color(0xFF0E0E10), surface = Color(0xFF18181B),
+        surfaceContainer = Color(0xFF18181B), surfaceContainerLow = Color(0xFF18181B), surfaceContainerHigh = Color(0xFF232327),
+        outline = Color(0xFF8B8B93), outlineVariant = Color(0xFF27272A),
+    ) else lightColorScheme(
+        primary = Brand, onPrimary = Color.White, background = Color(0xFFF6F5F2), surface = Color.White,
+        surfaceContainer = Color.White, surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFEFEEE9),
+        outline = Color(0xFF8B8B93), outlineVariant = Color(0xFFE7E5E0),
+    )
+    MaterialTheme(colorScheme = scheme, content = content)
 }
 
 @Composable
@@ -159,28 +198,105 @@ fun Root() {
     }
 }
 
-@Composable
-fun Centered(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(24.dp).widthIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), content = content)
+/* ---------- Building blocks ---------- */
 
+@Composable
+fun Tile(icon: ImageVector?, color: Color, size: Int = 30) =
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3).dp)).background(color), Alignment.Center) {
+        if (icon != null) Icon(icon, null, Modifier.size((size * 0.55).dp), tint = Color.White)
+        else Text("$", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.5).sp)
+    }
+
+@Composable
+fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(14.dp), content = content)
+
+@Composable
+fun CardHead(title: String, icon: ImageVector?, color: Color, trailing: String = "") =
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tile(icon, color, 24); Spacer(Modifier.width(10.dp))
+        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+        Text(trailing, color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium)
+    }
+
+@Composable
+fun Header(title: String, eyebrow: String? = null, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        Column(Modifier.weight(1f)) {
+            if (eyebrow != null) Text(eyebrow, color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge)
+            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        actions()
+    }
+
+@Composable
+fun Check(done: Boolean, color: Color, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (done) color else Color.Transparent, label = "check")
+    Box(Modifier.size(24.dp).clip(CircleShape).background(bg)
+        .border(1.8.dp, if (done) color else MaterialTheme.colorScheme.outline.copy(alpha = .5f), CircleShape).clickable(onClick = onClick),
+        Alignment.Center) { if (done) Icon(Icons.Filled.Check, "Done", Modifier.size(15.dp), tint = Color.White) }
+}
+
+@Composable
+fun ItemRow(s: Store, k: Kind, i: Item, onOpen: ((Item) -> Unit)? = null) {
+    val overdue = k.checkable && !i.done && (i.date?.toDate()?.time ?: Long.MAX_VALUE) < System.currentTimeMillis()
+    Row(Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable { onOpen(i) } else Modifier).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (k.checkable) { Check(i.done, k.color) { s.toggle(k, i) }; Spacer(Modifier.width(12.dp)) }
+        else if (k == Kind.events) { Box(Modifier.padding(horizontal = 8.dp).size(8.dp).clip(CircleShape).background(k.color)); Spacer(Modifier.width(4.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(i.title, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (i.done) TextDecoration.LineThrough else null,
+                color = if (i.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
+            val meta = listOfNotNull(i.date?.let(::whenText), i.note.ifEmpty { null }).joinToString(" · ")
+            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, maxLines = if (k == Kind.notes) 3 else 1,
+                overflow = TextOverflow.Ellipsis, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline)
+        }
+        i.amount?.let { Text(money(it), fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/* ---------- Auth ---------- */
+
+@Composable
+fun AuthPane(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState()).systemBarsPadding().imePadding().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen() {
     var email by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    fun run(f: suspend () -> Unit) = scope.launch { msg = runCatching { f() }.exceptionOrNull()?.message ?: "" }
-    Centered {
-        Text("🏠 HomeBase", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") },
+    fun run(f: suspend () -> Unit) = scope.launch { msg = runCatching { f() }.exceptionOrNull()?.message ?: msg }
+    AuthPane {
+        Tile(Icons.Filled.Home, Brand, 56)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (creating) "Create your account" else "Welcome back", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Text("Meals, lists, bills and plans, shared with everyone at home.", color = MaterialTheme.colorScheme.outline)
+        }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Sign in", "Create account").forEachIndexed { n, t ->
+                SegmentedButton(creating == (n == 1), { creating = n == 1 }, SegmentedButtonDefaults.itemShape(n, 2)) { Text(t) }
+            }
+        }
+        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, shape = RoundedCornerShape(14.dp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true)
-        OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text("Password") },
+        OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, shape = RoundedCornerShape(14.dp),
             visualTransformation = PasswordVisualTransformation(), singleLine = true)
-        if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error)
-        Button({ run { auth.signInWithEmailAndPassword(email.trim(), pw).await() } }, Modifier.fillMaxWidth()) { Text("Sign in") }
-        OutlinedButton({ run { auth.createUserWithEmailAndPassword(email.trim(), pw).await() } }, Modifier.fillMaxWidth()) { Text("Create account") }
-        TextButton({ run { auth.sendPasswordResetEmail(email.trim()).await(); msg = "Reset email sent." } }) { Text("Forgot password?") }
+        if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium)
+        Button({ msg = ""; run { if (creating) auth.createUserWithEmailAndPassword(email.trim(), pw).await() else auth.signInWithEmailAndPassword(email.trim(), pw).await() } },
+            Modifier.fillMaxWidth().height(52.dp), enabled = email.isNotBlank() && pw.length >= 6, shape = RoundedCornerShape(14.dp)) {
+            Text(if (creating) "Create account" else "Sign in", fontWeight = FontWeight.SemiBold)
+        }
+        if (!creating) TextButton({ run { auth.sendPasswordResetEmail(email.trim()).await(); msg = "Reset email sent." } },
+            Modifier.align(Alignment.CenterHorizontally), enabled = email.isNotBlank()) { Text("Forgot password?") }
     }
 }
 
@@ -193,89 +309,155 @@ fun Onboarding() {
     var msg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun run(f: suspend () -> Unit) = scope.launch { msg = runCatching { f() }.exceptionOrNull()?.message ?: "" }
-    Centered {
-        Text("Set up your home", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Household name") })
-        Button({
-            run {
-                val u = auth.currentUser!!
-                val a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-                val ref = db.collection("households").document()
-                db.batch().set(ref, mapOf("name" to name, "ownerUid" to u.uid, "ownerEmail" to u.email, "members" to listOf(u.uid),
-                    "joinCode" to (1..8).map { a.random() }.joinToString("")))
-                    .set(db.collection("users").document(u.uid), mapOf("householdId" to ref.id)).commit().await()
+    AuthPane {
+        Text("Set up your home", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text("Signed in as ${auth.currentUser?.email}", color = MaterialTheme.colorScheme.outline)
+        Card {
+            CardHead("Start a household", Icons.Filled.Home, Brand)
+            Text("You'll be the owner and get a code to invite others.", color = MaterialTheme.colorScheme.outline)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Household name") }, singleLine = true)
+            Spacer(Modifier.height(10.dp))
+            Button({
+                run {
+                    val u = auth.currentUser!!
+                    val a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                    val ref = db.collection("households").document()
+                    db.batch().set(ref, mapOf("name" to name, "ownerUid" to u.uid, "ownerEmail" to u.email, "members" to listOf(u.uid),
+                        "joinCode" to (1..8).map { a.random() }.joinToString("")))
+                        .set(db.collection("users").document(u.uid), mapOf("householdId" to ref.id)).commit().await()
+                }
+            }, enabled = name.isNotBlank()) { Text("Create household") }
+        }
+        Card {
+            CardHead("Join with a code", Icons.Filled.Person, Kind.tasks.color)
+            Text(if (sent) "We emailed a 6-digit code to the owner. Enter it here." else "Ask the owner for the 8-character household code.",
+                color = MaterialTheme.colorScheme.outline)
+            Spacer(Modifier.height(10.dp))
+            if (!sent) {
+                OutlinedTextField(code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Household code") }, singleLine = true)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton({ run { backend(mapOf("action" to "requestJoin", "code" to code.trim())); sent = true } }, enabled = code.trim().length >= 8) {
+                    Text("Send code to owner")
+                }
+            } else {
+                OutlinedTextField(otp, { otp = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("6-digit code") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                Spacer(Modifier.height(10.dp))
+                Button({ run { backend(mapOf("action" to "confirmJoin", "code" to code.trim(), "otp" to otp)) } }, enabled = otp.length == 6) { Text("Join") }
             }
-        }, Modifier.fillMaxWidth()) { Text("Create household") }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        OutlinedTextField(code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Join code") })
-        if (!sent) OutlinedButton({ run { backend(mapOf("action" to "requestJoin", "code" to code.trim())); sent = true } },
-            Modifier.fillMaxWidth(), enabled = code.length >= 6) { Text("Send code to owner") }
-        else {
-            Text("We emailed a 6-digit code to the household owner.")
-            OutlinedTextField(otp, { otp = it.take(6) }, Modifier.fillMaxWidth(), label = { Text("6-digit code") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            Button({ run { backend(mapOf("action" to "confirmJoin", "code" to code.trim(), "otp" to otp)) } },
-                Modifier.fillMaxWidth(), enabled = otp.length == 6) { Text("Join") }
         }
         if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error)
-        TextButton({ auth.signOut() }) { Text("Sign out") }
+        TextButton({ auth.signOut() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Sign out") }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/* ---------- Shell: bottom bar on phones, rail on tablets ---------- */
+
 @Composable
 fun MainScreen(hid: String) {
     val ctx = LocalContext.current
     val store = remember { Store(hid, ctx) }
     DisposableEffect(Unit) { store.start(); onDispose { store.stop() } }
-    val tabs = listOf("Today", "Meals") + Kind.entries.map { it.title } + "Household"
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(topBar = {
-        Column {
-            TopAppBar(title = { Text((store.house?.get("name") as? String) ?: "HomeBase") })
-            ScrollableTabRow(tab, edgePadding = 8.dp) { tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
-        }
-    }) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) {
-                0 -> Today(store) { tab = it }
-                1 -> Meals(store)
-                tabs.lastIndex -> HouseholdScreen(store)
-                else -> Items(store, Kind.entries[tab - 2])
+    var route by rememberSaveable { mutableStateOf("today") }
+    val kind = Kind.entries.firstOrNull { it.name == route }
+    BackHandler(route != "today") { route = if (kind != null) "lists" else "today" }
+    val tabs = listOf(Triple("today", "Today", Icons.Filled.Home), Triple("meals", "Meals", Icons.Filled.Favorite),
+        Triple("lists", "Lists", Icons.AutoMirrored.Filled.List), Triple("home", "Household", Icons.Filled.Settings))
+    fun sel(r: String) = route == r || (r == "lists" && kind != null)
+    val content = @Composable { m: Modifier ->
+        Box(m.fillMaxSize()) {
+            when (route) {
+                "today" -> Today(store) { route = it }
+                "meals" -> Meals(store)
+                "lists" -> Lists(store) { route = it }
+                "home" -> HouseholdScreen(store)
+                else -> kind?.let { Items(store, it) { route = "lists" } }
             }
         }
     }
-}
-
-@Composable
-fun SectionCard(title: String, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
-    ElevatedCard(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold); content()
-        }
+    BoxWithConstraints {
+        if (maxWidth >= 600.dp) Row(Modifier.fillMaxSize()) {
+            NavigationRail(Modifier.systemBarsPadding(), containerColor = MaterialTheme.colorScheme.background) {
+                Spacer(Modifier.height(12.dp)); Tile(Icons.Filled.Home, Brand, 36); Spacer(Modifier.height(20.dp))
+                tabs.forEach { (r, t, i) -> NavigationRailItem(sel(r), { route = r }, { Icon(i, null) }, label = { Text(t) }) }
+            }
+            content(Modifier.weight(1f).systemBarsPadding())
+        } else Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                tabs.forEach { (r, t, i) -> NavigationBarItem(sel(r), { route = r }, { Icon(i, null) }, label = { Text(t) }) }
+            }
+        }) { pad -> content(Modifier.padding(pad).statusBarsPadding()) }
     }
-
-@Composable
-fun KV(k: String, v: String) = Row(Modifier.fillMaxWidth()) {
-    Text(k.replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.outline, modifier = Modifier.width(96.dp))
-    Text(v, Modifier.weight(1f))
 }
 
+/* ---------- Today ---------- */
+
 @Composable
-fun Today(s: Store, go: (Int) -> Unit) {
+fun Today(s: Store, go: (String) -> Unit) {
     val m = s.meals[dayKey(Date())].orEmpty()
     val now = System.currentTimeMillis()
     val soon = (s.open(Kind.events) + s.open(Kind.reminders))
         .filter { it.date != null && it.date.toDate().time in (now - 3_600_000)..(now + 7 * 86_400_000L) }.sortedBy { it.date }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(DateFormat.getDateInstance(DateFormat.FULL).format(Date()), style = MaterialTheme.typography.headlineSmall) }
-        item { SectionCard("Meals today", { go(1) }) { SLOTS.forEach { KV(it, m[it].orEmpty().ifEmpty { "—" }) } } }
-        if (soon.isNotEmpty()) item { SectionCard("Coming up") { soon.take(6).forEach { KV(it.title, whenText(it.date!!)) } } }
-        listOf(Kind.tasks, Kind.bills, Kind.groceries).forEach { k ->
-            val open = s.open(k)
-            if (open.isNotEmpty()) item {
-                SectionCard("${k.title} · ${open.size}", { go(Kind.entries.indexOf(k) + 2) }) {
-                    open.take(6).forEach { Text("• ${it.title}" + (it.amount?.let { a -> "  ${money(a)}" } ?: "")) }
+    val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    BoxWithConstraints {
+        val cols = if (maxWidth >= 700.dp) 4 else 2
+        val full = GridItemSpan(cols)
+        val card = GridItemSpan(if (cols == 4) 2 else 2)
+        LazyVerticalGrid(GridCells.Fixed(cols), contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(span = { full }) {
+                Header(if (h < 12) "Good morning" else if (h < 18) "Good afternoon" else "Good evening",
+                    SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date()))
+            }
+            item { Stat(Kind.tasks, s.open(Kind.tasks).size.toString(), "Open tasks") { go("tasks") } }
+            item { Stat(Kind.groceries, s.open(Kind.groceries).size.toString(), "To buy") { go("groceries") } }
+            item { Stat(Kind.bills, money(s.open(Kind.bills).sumOf { it.amount ?: 0.0 }), "Unpaid") { go("bills") } }
+            item { Stat(Kind.events, soon.size.toString(), "This week") { go("events") } }
+            item(span = { card }) {
+                Card(onClick = { go("meals") }) {
+                    CardHead("Today's meals", Icons.Filled.Favorite, MealColor, "Plan week")
+                    SLOTS.forEach { slot ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.padding(vertical = 10.dp)) {
+                            Text(slot.replaceFirstChar { it.uppercase() }, Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
+                            val v = m[slot].orEmpty()
+                            Text(v.ifEmpty { "Not planned" }, fontWeight = FontWeight.Medium,
+                                color = if (v.isEmpty()) MaterialTheme.colorScheme.outline.copy(alpha = .6f) else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+            item(span = { card }) {
+                Card {
+                    CardHead("Coming up", Kind.events.icon, Kind.events.color, "7 days")
+                    if (soon.isEmpty()) Text("Nothing scheduled this week", color = MaterialTheme.colorScheme.outline)
+                    soon.take(5).forEach { i ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        val d = i.date!!.toDate()
+                        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(SimpleDateFormat("EEE", Locale.getDefault()).format(d).uppercase(), color = Color(0xFFDC2626),
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(SimpleDateFormat("d", Locale.getDefault()).format(d), style = MaterialTheme.typography.titleLarge)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(i.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
+                    }
+                }
+            }
+            listOf(Kind.tasks, Kind.groceries, Kind.bills).forEach { k ->
+                item(span = { card }) {
+                    val open = s.open(k)
+                    Card {
+                        Box(Modifier.clickable { go(k.name) }) { CardHead(k.title, k.icon, k.color, open.size.toString()) }
+                        if (open.isEmpty()) Text("All clear", color = MaterialTheme.colorScheme.outline)
+                        open.take(4).forEach { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); ItemRow(s, k, it) }
+                    }
                 }
             }
         }
@@ -283,12 +465,42 @@ fun Today(s: Store, go: (Int) -> Unit) {
 }
 
 @Composable
-fun Meals(s: Store) = LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    items((0 until 14).toList()) { n ->
-        val d = daysFromNow(n)
-        val key = dayKey(d)
-        val title = when (n) { 0 -> "Today"; 1 -> "Tomorrow"; else -> SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(d) }
-        SectionCard(title) { SLOTS.forEach { slot -> MealField(slot, s.meals[key]?.get(slot).orEmpty()) { s.setMeal(key, slot, it) } } }
+fun Stat(k: Kind, value: String, label: String, onClick: () -> Unit) = Card(onClick = onClick) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Tile(k.icon, k.color, 36); Spacer(Modifier.width(12.dp))
+        Column {
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+        }
+    }
+}
+
+/* ---------- Meals ---------- */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Meals(s: Store) {
+    var week by rememberSaveable { mutableIntStateOf(0) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Header("Meal plan", "${SimpleDateFormat("MMM d", Locale.getDefault()).format(daysFromNow(week * 7))} – ${SimpleDateFormat("MMM d", Locale.getDefault()).format(daysFromNow(week * 7 + 6))}") }
+        item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("This week", "Next week").forEachIndexed { n, t -> SegmentedButton(week == n, { week = n }, SegmentedButtonDefaults.itemShape(n, 2)) { Text(t) } }
+            }
+        }
+        items((0 until 7).map { week * 7 + it }, key = { it }) { n ->
+            val d = daysFromNow(n)
+            val key = dayKey(d)
+            Card {
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 4.dp)) {
+                    Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(d), fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(6.dp))
+                    Text(SimpleDateFormat("MMM d", Locale.getDefault()).format(d), color = MaterialTheme.colorScheme.outline)
+                    if (n == 0) { Spacer(Modifier.width(8.dp)); Text("TODAY", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
+                }
+                SLOTS.forEach { slot -> MealField(slot, s.meals[key]?.get(slot).orEmpty()) { s.setMeal(key, slot, it.trim()) } }
+            }
+        }
     }
 }
 
@@ -296,39 +508,89 @@ fun Meals(s: Store) = LazyColumn(contentPadding = PaddingValues(16.dp), vertical
 fun MealField(slot: String, value: String, commit: (String) -> Unit) {
     var text by remember(value) { mutableStateOf(value) }
     var focused by remember { mutableStateOf(false) }
-    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()
-        .onFocusChanged { if (focused && !it.isFocused && text != value) commit(text); focused = it.isFocused }, label = { Text(slot.replaceFirstChar { it.uppercase() }) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (text != value) commit(text) })
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(slot.replaceFirstChar { it.uppercase() }, Modifier.width(88.dp), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium)
+        TextField(text, { text = it }, Modifier.weight(1f).onFocusChanged { if (focused && !it.isFocused && text != value) commit(text); focused = it.isFocused },
+            placeholder = { Text("Add dish") }, singleLine = true,
+            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (text != value) commit(text) })
+    }
 }
 
+/* ---------- Lists ---------- */
 
 @Composable
-fun Items(s: Store, k: Kind) {
+fun Lists(s: Store, go: (String) -> Unit) =
+    LazyVerticalGrid(GridCells.Adaptive(160.dp), contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) { Header("Lists") }
+        Kind.entries.forEach { k ->
+            item {
+                Card(onClick = { go(k.name) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Tile(k.icon, k.color, 34); Spacer(Modifier.weight(1f))
+                        Text((if (k.checkable) s.open(k) else s.items[k].orEmpty()).size.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(k.title, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+@Composable
+fun Items(s: Store, k: Kind, back: () -> Unit) {
     var edit by remember { mutableStateOf<Item?>(null) }
     var quick by remember { mutableStateOf("") }
-    val list = s.items[k].orEmpty().sortedWith(compareBy<Item> { it.done }.thenBy { it.date?.seconds ?: 0 })
+    var showDone by remember { mutableStateOf(false) }
+    val all = s.items[k].orEmpty().sortedBy { it.date?.seconds ?: Long.MAX_VALUE }
+    val open = if (k.checkable) all.filter { !it.done } else all
+    val done = if (k.checkable) all.filter { it.done } else emptyList()
     fun newItem(t: String = "") = Item(title = t, date = if (k.dateRequired) Timestamp.now() else null)
-    Scaffold(floatingActionButton = { FloatingActionButton({ edit = newItem() }) { Text("+", style = MaterialTheme.typography.headlineSmall) } }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item {
-                OutlinedTextField(quick, { quick = it }, Modifier.fillMaxWidth(), placeholder = { Text("Quick add to ${k.title.lowercase()}…") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions { if (quick.isNotBlank()) s.save(k, newItem(quick.trim())); quick = "" })
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Header(k.title, if (k.checkable) "${open.size} open" else "${all.size} total", back) {
+                if (k == Kind.groceries && done.isNotEmpty()) TextButton({ done.forEach { s.delete(k, it) } }) { Text("Clear bought") }
+                FilledIconButton({ edit = newItem() }) { Icon(Icons.Filled.Add, "New ${k.one}") }
             }
-            if (k == Kind.bills) item { Text("Unpaid: ${money(s.open(k).sumOf { it.amount ?: 0.0 })}", Modifier.padding(8.dp)) }
-            if (k == Kind.groceries && list.any { it.done }) item {
-                TextButton({ list.filter { it.done }.forEach { s.delete(k, it) } }) { Text("Clear bought") }
+        }
+        if (k == Kind.bills && open.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(k.color).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Unpaid total", Modifier.weight(1f), color = Color.White.copy(alpha = .85f))
+                Text(money(open.sumOf { it.amount ?: 0.0 }), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
-            if (list.isEmpty()) item { Text("Nothing here yet.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.outline) }
-            items(list, key = { it.id!! }) { i ->
-                ListItem(
-                    modifier = Modifier.clickable { edit = i },
-                    leadingContent = if (k.checkable) ({ Checkbox(i.done, { s.toggle(k, i) }) }) else null,
-                    headlineContent = { Text(i.title, textDecoration = if (i.done) TextDecoration.LineThrough else null) },
-                    supportingContent = listOfNotNull(i.date?.let(::whenText), i.note.ifEmpty { null }).joinToString(" · ").ifEmpty { null }?.let { { Text(it) } },
-                    trailingContent = i.amount?.let { { Text(money(it), fontWeight = FontWeight.SemiBold) } },
-                )
+        }
+        if (k != Kind.notes) item {
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Add, null, tint = k.color)
+                    TextField(quick, { quick = it }, Modifier.weight(1f), placeholder = { Text("Add ${k.one}…") }, singleLine = true,
+                        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions { if (quick.isNotBlank()) s.save(k, newItem(quick.trim())); quick = "" })
+                }
             }
+        }
+        if (all.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tile(k.icon, k.color, 52)
+                Text("No ${k.title.lowercase()} yet", fontWeight = FontWeight.SemiBold)
+                Text("Add your first ${k.one} to share it with the household.", color = MaterialTheme.colorScheme.outline)
+            }
+        }
+        if (open.isNotEmpty()) item {
+            Card { open.forEachIndexed { n, i -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); ItemRow(s, k, i) { edit = it } } }
+        }
+        if (done.isNotEmpty()) item {
+            TextButton({ showDone = !showDone }) {
+                Text("${if (k == Kind.groceries) "In cart" else "Completed"} · ${done.size}", fontWeight = FontWeight.SemiBold)
+                Icon(if (showDone) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+            }
+        }
+        if (showDone && done.isNotEmpty()) item {
+            Card { done.forEachIndexed { n, i -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); ItemRow(s, k, i) { edit = it } } }
         }
     }
     edit?.let { Editor(k, it, { edit = null }, { s.save(k, it) }, it.id?.let { _ -> { s.delete(k, it) } }) }
@@ -340,22 +602,29 @@ fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete:
     var it by remember { mutableStateOf(item) }
     var amount by remember { mutableStateOf(item.amount?.toString() ?: "") }
     var picking by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = close, title = { Text(if (item.id == null) "New" else "Edit") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(it.title, { v -> it = it.copy(title = v) }, label = { Text("Title") }, singleLine = true)
-            if (k.hasDate) OutlinedButton({ picking = true }) { Text(it.date?.let(::whenText) ?: "Add date") }
-            if (k == Kind.bills) OutlinedTextField(amount, { v -> amount = v }, label = { Text("Amount") },
+    ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tile(k.icon, k.color, 26); Spacer(Modifier.width(10.dp))
+                Text("${if (item.id == null) "New" else "Edit"} ${k.one}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedTextField(it.title, { v -> it = it.copy(title = v) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true,
+                textStyle = MaterialTheme.typography.titleMedium)
+            if (k.hasDate) OutlinedButton({ picking = true }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.DateRange, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(it.date?.let(::whenText) ?: "Add date")
+            }
+            if (k == Kind.bills) OutlinedTextField(amount, { v -> amount = v }, Modifier.fillMaxWidth(), label = { Text("Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-            OutlinedTextField(it.note, { v -> it = it.copy(note = v) }, label = { Text("Notes") }, minLines = if (k == Kind.notes) 6 else 2)
+            OutlinedTextField(it.note, { v -> it = it.copy(note = v) }, Modifier.fillMaxWidth(), label = { Text(if (k == Kind.notes) "Note" else "Notes") },
+                minLines = if (k == Kind.notes) 8 else 3)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                delete?.let { d -> TextButton({ d(); close() }) { Icon(Icons.Filled.Delete, null); Spacer(Modifier.width(6.dp)); Text("Delete") } }
+                Spacer(Modifier.weight(1f))
+                TextButton(close) { Text("Cancel") }
+                Button({ save(it.copy(amount = amount.toDoubleOrNull())); close() }, enabled = it.title.isNotBlank()) { Text("Save") }
+            }
         }
-    }, confirmButton = {
-        TextButton({ if (it.title.isNotBlank()) { save(it.copy(amount = amount.toDoubleOrNull())); close() } }) { Text("Save") }
-    }, dismissButton = {
-        Row {
-            delete?.let { d -> TextButton({ d(); close() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
-            TextButton(close) { Text("Cancel") }
-        }
-    })
+    }
     if (picking) {
         val ds = rememberDatePickerState(it.date?.toDate()?.time ?: System.currentTimeMillis())
         val ts = rememberTimePickerState(9, 0)
@@ -373,21 +642,40 @@ fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete:
     }
 }
 
+/* ---------- Household ---------- */
+
 @Composable
 fun HouseholdScreen(s: Store) {
     val h = s.house ?: return
     val clip = LocalClipboardManager.current
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard("Household") {
-            KV("Name", h["name"] as? String ?: "")
-            KV("Owner", h["ownerEmail"] as? String ?: "")
-            KV("Members", ((h["members"] as? List<*>)?.size ?: 0).toString())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                KV("Join code", h["joinCode"] as? String ?: "")
+    val ctx = LocalContext.current
+    val code = h["joinCode"] as? String ?: ""
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Header(h["name"] as? String ?: "Household", "${(h["members"] as? List<*>)?.size ?: 0} members")
+        Card {
+            Text("Invite someone", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge)
+            Text(code, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                letterSpacing = 4.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text("They enter this code in HomeBase, then you get a 6-digit code by email to confirm it's them.", color = MaterialTheme.colorScheme.outline,
+                style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ clip.setText(AnnotatedString(code)) }) { Text("Copy code") }
+                Button({
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "Join our HomeBase household with code $code"), null))
+                }) { Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share") }
             }
-            TextButton({ clip.setText(AnnotatedString(h["joinCode"] as? String ?: "")) }) { Text("Copy join code") }
-            Text("New members verify with a one-time code sent to the owner's email.", color = MaterialTheme.colorScheme.outline)
         }
-        OutlinedButton({ auth.signOut() }) { Text("Sign out (${auth.currentUser?.email})") }
+        Card {
+            listOf("Owner" to (h["ownerEmail"] as? String ?: ""), "Signed in as" to (auth.currentUser?.email ?: "")).forEachIndexed { n, (k, v) ->
+                if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.padding(vertical = 10.dp)) {
+                    Text(k, Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
+                    Text(v, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        TextButton({ auth.signOut() }) { Icon(Icons.AutoMirrored.Filled.ExitToApp, null); Spacer(Modifier.width(6.dp)); Text("Sign out") }
     }
 }

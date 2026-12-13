@@ -18,7 +18,7 @@ import WatchConnectivity
     }
     var body: some Scene {
         WindowGroup {
-            if configured { RootView() } else {
+            if configured { RootView().tint(.brand) } else {
                 EmptyState(title: "Firebase not configured", icon: "exclamationmark.icloud")
             }
         }
@@ -39,7 +39,12 @@ final class Session: ObservableObject {
     private var userReg: ListenerRegistration?
     private var hhReg: ListenerRegistration?
 
-    init() { authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, u in self?.userChanged(u) } }
+    init() {
+        #if DEBUG
+        if Demo.on { householdId = "demo"; household = Demo.house; loading = false; return }
+        #endif
+        authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, u in self?.userChanged(u) }
+    }
 
     private func userChanged(_ u: User?) {
         user = u; userReg?.remove(); hhReg?.remove(); householdId = nil; household = nil
@@ -91,7 +96,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if session.loading { ProgressView() }
-            else if session.user == nil { AuthView() }
+            else if session.user == nil && session.householdId != "demo" { AuthView() }
             else if let hid = session.householdId { MainView(hid: hid).id(hid) }
             else { OnboardingView() }
         }
@@ -102,61 +107,98 @@ struct RootView: View {
 struct AuthView: View {
     @State private var email = ""
     @State private var password = ""
+    @State private var creating = false
+    @State private var busy = false
     @State private var error: String?
     var body: some View {
-        Form {
-            Section {
-                Text("HomeBase").font(.largeTitle.bold())
-                Text("Sign in with the household email to share its data, or with your own email and join using a code.")
-                    .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                IconTile(icon: "house.fill", color: .brand, size: 56)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(creating ? "Create your account" : "Welcome back").font(.largeTitle.bold())
+                    Text("Meals, lists, bills and plans, shared with everyone at home.").foregroundStyle(.secondary)
+                }
+                Picker("Mode", selection: $creating) { Text("Sign in").tag(false); Text("Create account").tag(true) }
+                    .pickerStyle(.segmented)
+                VStack(spacing: 0) {
+                    TextField("Email", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().padding(14)
+                    Divider().padding(.leading, 14)
+                    SecureField("Password", text: $password).textContentType(creating ? .newPassword : .password).padding(14)
+                }
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                Button {
+                    run { creating ? try await Auth.auth().createUser(withEmail: email, password: password)
+                                   : try await Auth.auth().signIn(withEmail: email, password: password) }
+                } label: { Text(creating ? "Create account" : "Sign in").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(email.isEmpty || password.count < 6 || busy)
+                if !creating {
+                    Button("Forgot password?") { run { try await Auth.auth().sendPasswordReset(withEmail: email); error = "Reset email sent." } }
+                        .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).disabled(email.isEmpty)
+                }
             }
-            Section {
-                TextField("Email", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never)
-                SecureField("Password", text: $password).textContentType(.password)
-            }
-            Section {
-                Button("Sign In") { run { try await Auth.auth().signIn(withEmail: email, password: password) } }
-                Button("Create Account") { run { try await Auth.auth().createUser(withEmail: email, password: password) } }
-                Button("Forgot Password") { run { try await Auth.auth().sendPasswordReset(withEmail: email); error = "Reset email sent." } }
-            }.disabled(email.isEmpty)
-            if let error { Text(error).foregroundStyle(.red) }
+            .padding(24).padding(.top, 32).frame(maxWidth: 440).frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: 520)
+        .background(Color(.systemGroupedBackground))
     }
-    func run(_ f: @escaping () async throws -> Void) { Task { do { error = nil; try await f() } catch { self.error = error.localizedDescription } } }
+    func run(_ f: @escaping () async throws -> Void) {
+        Task { busy = true; defer { busy = false }; do { error = nil; try await f() } catch { self.error = error.localizedDescription } }
+    }
 }
 
 struct OnboardingView: View {
     @EnvironmentObject var session: Session
-    @State private var name = ""
+    @State private var name = "Our Home"
     @State private var code = ""
     @State private var otp = ""
     @State private var sent = false
     @State private var busy = false
     @State private var message: String?
     var body: some View {
-        Form {
-            Section("Start a new household") {
-                TextField("Household name", text: $name)
-                Button("Create Household") { run { try await session.createHousehold(name) } }.disabled(name.isEmpty || busy)
-            }
-            Section {
-                TextField("Household code", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                Button(sent ? "Resend Code to Owner" : "Send Verification Code to Owner") {
-                    run { try await session.requestJoin(code: code); sent = true; message = "Ask the owner for the 6-digit code emailed to them." }
-                }.disabled(code.count < 8 || busy)
-                if sent {
-                    TextField("6-digit code", text: $otp).keyboardType(.numberPad)
-                    Button("Join Household") { run { try await session.confirmJoin(code: code, otp: otp) } }.disabled(otp.count != 6 || busy)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Set up your home").font(.largeTitle.bold())
+                Text("Signed in as \(session.user?.email ?? "")").foregroundStyle(.secondary)
+                option("Start a household", "You'll be the owner and get a code to invite others.", "house.fill", .brand) {
+                    TextField("Household name", text: $name).textFieldStyle(.roundedBorder)
+                    Button("Create household") { run { try await session.createHousehold(name) } }
+                        .buttonStyle(.borderedProminent).disabled(name.isEmpty || busy)
                 }
-            } header: { Text("Join an existing household") }
-            if let message { Text(message).foregroundStyle(.secondary) }
-            Button("Sign Out", role: .destructive) { try? Auth.auth().signOut() }
+                option("Join with a code", sent ? "We emailed a 6-digit code to the owner. Enter it here." : "Ask the owner for the 8-character household code.",
+                       "person.badge.plus", Kind.tasks.color) {
+                    if sent {
+                        TextField("6-digit code", text: $otp).keyboardType(.numberPad).textFieldStyle(.roundedBorder).font(.body.monospaced())
+                        Button("Join household") { run { try await session.confirmJoin(code: code, otp: otp) } }
+                            .buttonStyle(.borderedProminent).disabled(otp.count != 6 || busy)
+                    } else {
+                        TextField("ABCD2345", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            .textFieldStyle(.roundedBorder).font(.body.monospaced())
+                        Button("Send code to owner") { run { try await session.requestJoin(code: code); sent = true } }
+                            .buttonStyle(.bordered).disabled(code.count < 8 || busy)
+                    }
+                }
+                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                Button("Sign out", role: .destructive) { try? Auth.auth().signOut() }.frame(maxWidth: .infinity)
+            }
+            .padding(24).padding(.top, 16).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: 560)
+        .background(Color(.systemGroupedBackground))
+    }
+    func option<C: View>(_ title: String, _ sub: String, _ icon: String, _ color: Color, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            IconTile(icon: icon, color: color, size: 36)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(.headline)
+                Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                content()
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
     func run(_ f: @escaping () async throws -> Void) {
-        Task { busy = true; defer { busy = false }; do { try await f() } catch { message = error.localizedDescription } }
+        Task { busy = true; defer { busy = false }; do { message = nil; try await f() } catch { message = error.localizedDescription } }
     }
 }
 

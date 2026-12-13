@@ -22,6 +22,9 @@ final class Live: ObservableObject {
     private var reg: ListenerRegistration?
     init(_ hid: String, _ kind: Kind) {
         ref = Firestore.firestore().collection("households").document(hid).collection(kind.rawValue)
+        #if DEBUG
+        if Demo.on { items = Demo.items(kind); return }
+        #endif
         reg = ref.addSnapshotListener { [weak self] s, _ in
             let all = s?.documents.compactMap { try? $0.data(as: Item.self) } ?? []
             self?.items = kind == .notes
@@ -31,11 +34,22 @@ final class Live: ObservableObject {
     }
     deinit { reg?.remove() }
     func save(_ item: Item) {
+        #if DEBUG
+        if Demo.on {
+            var i = item; if i.id == nil { i.id = UUID().uuidString }
+            if let n = items.firstIndex(where: { $0.id == i.id }) { items[n] = i } else { items.append(i) }
+            return
+        }
+        #endif
         if let id = item.id { try? ref.document(id).setData(from: item); return }
         var i = item; i.by = Auth.auth().currentUser?.uid
         _ = try? ref.addDocument(from: i)
     }
-    func delete(_ item: Item) { if let id = item.id { ref.document(id).delete() } }
+    func delete(_ item: Item) {
+        #if DEBUG
+        if Demo.on { items.removeAll { $0.id == item.id }; return }
+        #endif
+        if let id = item.id { ref.document(id).delete() } }
 }
 
 final class Meals: ObservableObject {
@@ -44,13 +58,21 @@ final class Meals: ObservableObject {
     private var reg: ListenerRegistration?
     init(_ hid: String) {
         ref = Firestore.firestore().collection("households").document(hid).collection("meals")
+        #if DEBUG
+        if Demo.on { days = Demo.meals; return }
+        #endif
         reg = ref.addSnapshotListener { [weak self] s, _ in
             self?.days = Dictionary(uniqueKeysWithValues: (s?.documents ?? []).compactMap { d in
                 (try? d.data(as: DayMeals.self)).map { (d.documentID, $0) } })
         }
     }
     deinit { reg?.remove() }
-    func set(_ key: String, _ m: DayMeals) { try? ref.document(key).setData(from: m) }
+    func set(_ key: String, _ m: DayMeals) {
+        #if DEBUG
+        if Demo.on { days[key] = m; return }
+        #endif
+        try? ref.document(key).setData(from: m)
+    }
 }
 
 /// Holds every live list; re-publishes changes for Today, and mirrors a snapshot to widgets + watch.
@@ -82,3 +104,29 @@ final class Store: ObservableObject {
         #endif
     }
 }
+
+#if DEBUG
+/// Launch with `-demo` for a signed-out UI preview with sample data (simulator screenshots). Never in release builds.
+enum Demo {
+    static let on = ProcessInfo.processInfo.arguments.contains("-demo")
+    static let house = Household(name: "The Taparia Home", ownerEmail: "you@example.com", joinCode: "K7QX2M9P", members: ["a", "b", "c"])
+    static func at(_ d: Double, _ h: Double = 9) -> Date { Calendar.current.startOfDay(for: .now).addingTimeInterval(d * 86400 + h * 3600) }
+    static func i(_ t: String, _ d: Date? = nil, note: String = "", amount: Double? = nil, done: Bool = false) -> Item {
+        var x = Item(title: t, note: note, date: d, done: done, amount: amount); x.id = t; return x
+    }
+    static func items(_ k: Kind) -> [Item] {
+        switch k {
+        case .tasks: [i("Fix the leaking kitchen tap", at(-1, 18)), i("Book car service", at(0, 17)), i("Renew passport photos"),
+                      i("Call the plumber", note: "Ask about the water heater"), i("Water the plants", done: true)]
+        case .reminders: [i("Take vitamins", at(0, 20)), i("Parent-teacher meeting", at(2, 16))]
+        case .groceries: ["Milk", "Eggs", "Basmati rice", "Spinach", "Greek yogurt"].map { i($0) } + [i("Coffee beans", done: true), i("Lemons", done: true)]
+        case .bills: [i("Electricity", at(3), amount: 86.4), i("Internet", at(6), amount: 59.99), i("Water", at(-2), amount: 32.1, done: true)]
+        case .events: [i("Dinner with the Shahs", at(1, 19.5)), i("Soccer practice", at(3, 16)), i("Dentist", at(5, 10))]
+        case .notes: [i("Wi-Fi password", note: "Network: Home5G"), i("Gift ideas", note: "Mom: scarf, cookbook. Dad: watch strap"),
+                      i("Paint colours", note: "Living room: Swiss Coffee. Trim: Chantilly Lace")]
+        }
+    }
+    static let meals = [dayKey(.now): DayMeals(breakfast: "Poha", lunch: "Dal, rice & salad", dinner: "Paneer tikka"),
+                        dayKey(at(1)): DayMeals(breakfast: "Oats", dinner: "Pasta primavera"), dayKey(at(2)): DayMeals(lunch: "Leftovers")]
+}
+#endif

@@ -12,18 +12,46 @@ async function backend(body) {
 }
 
 // Same data model as the Apple/Android apps: households/{hid}/{kind}/{id}, households/{hid}/meals/{yyyy-MM-dd}.
+// Colours are shared with iOS (Shared.swift) and Android (MainActivity.kt).
 const KINDS = [
-  ["tasks", "Tasks", "✓"], ["reminders", "Reminders", "🔔"], ["groceries", "Groceries", "🛒"],
-  ["notes", "Notes", "📝"], ["bills", "Bills", "💳"], ["events", "Calendar", "📅"],
+  { k: "tasks", t: "Tasks", one: "task", i: "check", c: "#3b82f6" },
+  { k: "reminders", t: "Reminders", one: "reminder", i: "bell", c: "#f97316" },
+  { k: "groceries", t: "Groceries", one: "item", i: "cart", c: "#16a34a" },
+  { k: "bills", t: "Bills", one: "bill", i: "card", c: "#8b5cf6" },
+  { k: "events", t: "Calendar", one: "event", i: "cal", c: "#ef4444" },
+  { k: "notes", t: "Notes", one: "note", i: "note", c: "#eab308" },
 ];
+const K = Object.fromEntries(KINDS.map((x) => [x.k, x]));
+const MEAL_C = "#14b8a6", SLOTS = ["breakfast", "lunch", "dinner"];
 const hasDate = (k) => k !== "notes" && k !== "groceries";
 const dateRequired = (k) => ["reminders", "events", "bills"].includes(k);
 const checkable = (k) => k !== "notes" && k !== "events";
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(n);
-const when = (ts) => ts?.toDate().toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (ts, kind) => ts?.toDate().toLocaleString(undefined, kind === "bills" ? { month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const toLocalInput = (ts) => { if (!ts) return ""; const d = ts.toDate(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+const open = (list) => list.filter((i) => !i.done);
+
+const P = {
+  sun: "M12 3v2M12 19v2M5.6 5.6 7 7M17 17l1.4 1.4M3 12h2M19 12h2M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
+  meal: "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3m0 0v7",
+  check: "m9 11 3 3 8-8M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
+  cart: "M3 3h2l2.4 12.4a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.6L21 7H6M9 21h.01M18 21h.01",
+  note: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5",
+  card: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M3 10h18M7 15h3",
+  cal: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M16 3v4M8 3v4M3 11h18",
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+  grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  plus: "M12 5v14M5 12h14", x: "M6 6l12 12M18 6 6 18", back: "M15 6l-6 6 6 6", chev: "m9 6 6 6-6 6",
+  tick: "M5 12.5l4.5 4.5L19 7.5", copy: "M9 9h10v10H9zM5 15V5h10", share: "M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5",
+  out: "M15 12H3M7 8l-4 4 4 4M13 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-6", trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+};
+const Icon = ({ n, s = 20 }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>
+);
+const Chip = ({ n, c, s }) => <span className={`chip ${s ?? ""}`} style={{ background: c }}><Icon n={n} s={s === "sm" ? 13 : 16} /></span>;
 
 function useDoc(path) {
   const [v, setV] = useState();
@@ -37,8 +65,18 @@ function useCol(path) {
 }
 function useAll(hid) {
   const out = {};
-  for (const [k] of KINDS) out[k] = useCol(`households/${hid}/${k}`); // eslint-disable-line react-hooks/rules-of-hooks
+  for (const { k } of KINDS) out[k] = useCol(`households/${hid}/${k}`); // eslint-disable-line react-hooks/rules-of-hooks
   return out;
+}
+function useMeals(hid) {
+  const [m, setM] = useState({});
+  useEffect(() => onSnapshot(collection(db, `households/${hid}/meals`), (s) => setM(Object.fromEntries(s.docs.map((d) => [d.id, d.data()])))), [hid]);
+  return m;
+}
+function useHash() {
+  const [r, setR] = useState(location.hash.slice(1) || "today");
+  useEffect(() => { const f = () => setR(location.hash.slice(1) || "today"); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  return [r, (x) => { location.hash = x; scrollTo(0, 0); }];
 }
 
 export default function App() {
@@ -47,7 +85,7 @@ export default function App() {
   const profile = useDoc(user ? `users/${user.uid}` : null);
   const hid = profile?.householdId;
   useEffect(() => { if (hid) enablePush(user.uid); }, [hid, user]);
-  if (user === undefined || (user && profile === undefined)) return <div className="center muted">Loading…</div>;
+  if (user === undefined || (user && profile === undefined)) return <div className="splash"><span className="logo"><Icon n="home" /></span></div>;
   if (!user) return <Auth />;
   if (!hid) return <Onboarding user={user} />;
   return <Main key={hid} hid={hid} />;
@@ -67,204 +105,347 @@ async function enablePush(uid) {
   } catch (e) { console.warn("push off:", e.message); }
 }
 
-function Auth() {
-  const [email, setEmail] = useState(""), [pw, setPw] = useState(""), [err, setErr] = useState("");
-  const run = (f) => f().catch((e) => setErr(e.message.replace("Firebase: ", "")));
+/* ---------- Sign in & onboarding ---------- */
+
+function AuthShell({ children }) {
   return (
-    <div className="center"><form className="card auth" onSubmit={(e) => { e.preventDefault(); run(() => signInWithEmailAndPassword(auth, email, pw)); }}>
-      <h1>🏠 HomeBase</h1><p className="muted">Your household, in sync.</p>
-      <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-      <input type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={6} />
-      {err && <p className="err">{err}</p>}
-      <button className="primary">Sign in</button>
-      <button type="button" onClick={() => run(() => createUserWithEmailAndPassword(auth, email, pw))}>Create account</button>
-      <button type="button" className="link" onClick={() => run(() => sendPasswordResetEmail(auth, email).then(() => setErr("Reset email sent.")))}>Forgot password?</button>
-    </form></div>
+    <div className="auth">
+      <aside className="auth-art">
+        <span className="logo lg"><Icon n="home" s={26} /></span>
+        <h1>Your household,<br />in sync.</h1>
+        <p>Meals, lists, bills and plans, shared with everyone at home on every device.</p>
+        <div className="auth-chips">{KINDS.map((x) => <span key={x.k}><Chip n={x.i} c={x.c} s="sm" />{x.t}</span>)}</div>
+      </aside>
+      <div className="auth-pane">{children}</div>
+    </div>
+  );
+}
+
+function Auth() {
+  const [mode, setMode] = useState("in"), [email, setEmail] = useState(""), [pw, setPw] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const run = async (f) => { setBusy(true); setMsg(""); try { await f(); } catch (e) { setMsg(e.message.replace("Firebase: ", "")); } setBusy(false); };
+  const submit = (e) => { e.preventDefault(); run(() => (mode === "in" ? signInWithEmailAndPassword : createUserWithEmailAndPassword)(auth, email, pw)); };
+  return (
+    <AuthShell>
+      <form className="auth-form" onSubmit={submit}>
+        <span className="logo m-only"><Icon n="home" /></span>
+        <h2>{mode === "in" ? "Welcome back" : "Create your account"}</h2>
+        <p className="muted">{mode === "in" ? "Sign in to your HomeBase." : "Use the household email to share its data, or your own and join with a code."}</p>
+        <div className="seg" role="tablist">
+          <button type="button" role="tab" aria-selected={mode === "in"} onClick={() => setMode("in")}>Sign in</button>
+          <button type="button" role="tab" aria-selected={mode === "up"} onClick={() => setMode("up")}>Create account</button>
+        </div>
+        <label className="field"><span>Email</span><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
+        <label className="field"><span>Password</span><input type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={pw} onChange={(e) => setPw(e.target.value)} required minLength={6} /></label>
+        {msg && <p className="note-msg">{msg}</p>}
+        <button className="btn primary lg" disabled={busy}>{mode === "in" ? "Sign in" : "Create account"}</button>
+        {mode === "in" && <button type="button" className="link" onClick={() => run(() => sendPasswordResetEmail(auth, email).then(() => setMsg("Reset email sent.")))}>Forgot password?</button>}
+      </form>
+    </AuthShell>
   );
 }
 
 function Onboarding({ user }) {
   const [name, setName] = useState("Our Home"), [code, setCode] = useState(""), [otp, setOtp] = useState("");
-  const [sent, setSent] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const run = async (f) => { setBusy(true); setErr(""); try { await f(); } catch (e) { setErr(e.message); } setBusy(false); };
-  const create = () => run(async () => {
+  const [sent, setSent] = useState(false), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const run = async (f) => { setBusy(true); setMsg(""); try { await f(); } catch (e) { setMsg(e.message); } setBusy(false); };
+  const clean = () => code.trim().toUpperCase();
+  const create = (e) => { e.preventDefault(); run(async () => {
     const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", joinCode = Array.from({ length: 8 }, () => A[Math.floor(Math.random() * A.length)]).join("");
     const ref = doc(collection(db, "households")), b = writeBatch(db);
     b.set(ref, { name, ownerUid: user.uid, ownerEmail: user.email, joinCode, members: [user.uid] });
     b.set(doc(db, "users", user.uid), { householdId: ref.id });
     await b.commit();
-  });
-  const request = () => run(async () => { await backend({ action: "requestJoin", code: code.trim().toUpperCase() }); setSent(true); });
-  const confirm = () => run(async () => { await backend({ action: "confirmJoin", code: code.trim().toUpperCase(), otp }); });
+  }); };
+  const join = (e) => { e.preventDefault(); run(async () => {
+    if (!sent) { await backend({ action: "requestJoin", code: clean() }); setSent(true); }
+    else await backend({ action: "confirmJoin", code: clean(), otp });
+  }); };
   return (
-    <div className="center"><div className="card auth">
-      <h1>Set up your home</h1>
-      <h3>Start a new household</h3>
-      <input value={name} onChange={(e) => setName(e.target.value)} />
-      <button className="primary" disabled={busy} onClick={create}>Create household</button>
-      <h3>Or join one</h3>
-      <input placeholder="Join code" value={code} onChange={(e) => setCode(e.target.value)} />
-      {!sent ? <button disabled={busy || code.length < 6} onClick={request}>Send code to owner</button> : <>
-        <p className="muted">We emailed a 6-digit code to the household owner.</p>
-        <input placeholder="6-digit code" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} />
-        <button className="primary" disabled={busy || otp.length !== 6} onClick={confirm}>Join</button>
-      </>}
-      {err && <p className="err">{err}</p>}
-      <button className="link" onClick={() => signOut(auth)}>Sign out ({user.email})</button>
-    </div></div>
+    <AuthShell>
+      <div className="auth-form wide">
+        <h2>Set up your home</h2>
+        <p className="muted">Signed in as {user.email}. <button className="link inline" onClick={() => signOut(auth)}>Sign out</button></p>
+        <form className="option" onSubmit={create}>
+          <Chip n="home" c="var(--accent)" />
+          <div className="grow"><h3>Start a household</h3><p className="muted">You'll be the owner and get a code to invite others.</p>
+            <div className="inline-form"><input aria-label="Household name" value={name} onChange={(e) => setName(e.target.value)} required /><button className="btn primary" disabled={busy}>Create</button></div></div>
+        </form>
+        <form className="option" onSubmit={join}>
+          <Chip n="out" c={K.tasks.c} />
+          <div className="grow"><h3>Join with a code</h3><p className="muted">{sent ? "We emailed a 6-digit code to the owner. Enter it here." : "Ask the owner for the 8-character household code."}</p>
+            <div className="inline-form">
+              {!sent ? <input aria-label="Household code" placeholder="ABCD2345" className="mono" value={code} onChange={(e) => setCode(e.target.value)} />
+                : <input aria-label="Verification code" placeholder="123456" inputMode="numeric" maxLength={6} className="mono" value={otp} onChange={(e) => setOtp(e.target.value)} autoFocus />}
+              <button className="btn" disabled={busy || (sent ? otp.length !== 6 : clean().length < 8)}>{sent ? "Join" : "Send code"}</button>
+            </div></div>
+        </form>
+        {msg && <p className="note-msg">{msg}</p>}
+      </div>
+    </AuthShell>
   );
 }
 
+/* ---------- App shell ---------- */
+
 function Main({ hid }) {
-  const [tab, setTab] = useState(location.hash.slice(1) || "today");
-  useEffect(() => { location.hash = tab; }, [tab]);
-  const all = useAll(hid), house = useDoc(`households/${hid}`);
-  const nav = [["today", "Today", "☀️"], ["meals", "Meals", "🍽"], ...KINDS, ["home", "Household", "⚙️"]];
+  const [route, go] = useHash();
+  const all = useAll(hid), house = useDoc(`households/${hid}`), meals = useMeals(hid);
+  const count = (k) => (checkable(k) ? open(all[k]).length : all[k].length);
+  const Nav = ({ r, n, c, label, n2 }) => (
+    <button className={`nav-item ${route === r ? "on" : ""}`} onClick={() => go(r)} aria-current={route === r ? "page" : undefined}>
+      <Chip n={n} c={c} s="sm" /><span className="grow">{label}</span>{n2 ? <em>{n2}</em> : null}
+    </button>
+  );
+  const kind = K[route];
   return (
-    <div className="shell">
-      <nav>
-        <h2>🏠 {house?.name ?? "HomeBase"}</h2>
-        {nav.map(([k, t, i]) => (
-          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
-            <span>{i}</span>{t}{all[k] && checkable(k) && <em>{all[k].filter((x) => !x.done).length || ""}</em>}
-          </button>
+    <div className="app">
+      <aside className="side">
+        <div className="brand"><span className="logo"><Icon n="home" s={16} /></span><b>{house?.name ?? "HomeBase"}</b></div>
+        <Nav r="today" n="sun" c="var(--accent)" label="Today" />
+        <Nav r="meals" n="meal" c={MEAL_C} label="Meals" />
+        <p className="label">Lists</p>
+        {KINDS.map((x) => <Nav key={x.k} r={x.k} n={x.i} c={x.c} label={x.t} n2={count(x.k)} />)}
+        <span className="grow" />
+        <Nav r="home" n="home" c="#71717a" label="Household" />
+      </aside>
+      <main className="main">
+        {route === "today" && <Today hid={hid} all={all} meals={meals} go={go} />}
+        {route === "meals" && <MealsPage hid={hid} meals={meals} />}
+        {route === "lists" && <Lists count={count} go={go} />}
+        {kind && <Items hid={hid} kind={route} items={all[route]} back={() => go("lists")} />}
+        {route === "home" && <Household house={house} />}
+      </main>
+      <nav className="tabs">
+        {[["today", "sun", "Today"], ["meals", "meal", "Meals"], ["lists", "grid", "Lists"], ["home", "home", "Home"]].map(([r, n, t]) => (
+          <button key={r} className={route === r || (r === "lists" && kind) ? "on" : ""} onClick={() => go(r)}><Icon n={n} s={22} /><span>{t}</span></button>
         ))}
       </nav>
-      <main>
-        {tab === "today" && <Today hid={hid} all={all} go={setTab} />}
-        {tab === "meals" && <Meals hid={hid} />}
-        {all[tab] && <Items hid={hid} kind={tab} items={all[tab]} />}
-        {tab === "home" && <Household house={house} />}
-      </main>
     </div>
   );
 }
 
-function useMeals(hid) {
-  const [m, setM] = useState({});
-  useEffect(() => onSnapshot(collection(db, `households/${hid}/meals`), (s) => setM(Object.fromEntries(s.docs.map((d) => [d.id, d.data()])))), [hid]);
-  return m;
+const Head = ({ eyebrow, title, back, children }) => (
+  <header className="head">
+    {back && <button className="icon-btn m-only" onClick={back} aria-label="Back"><Icon n="back" /></button>}
+    <div className="grow">{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h1>{title}</h1></div>
+    {children && <div className="actions">{children}</div>}
+  </header>
+);
+
+function Row({ hid, kind, i, onOpen }) {
+  const overdue = i.date && !i.done && checkable(kind) && i.date.toMillis() < Date.now();
+  const meta = [i.date && when(i.date, kind), i.note].filter(Boolean).join(" · ");
+  return (
+    <div className={`row ${i.done ? "done" : ""}`}>
+      {checkable(kind) && (
+        <button className="check" style={{ "--c": K[kind].c }} aria-pressed={i.done} aria-label={i.done ? "Mark not done" : "Mark done"}
+          onClick={() => updateDoc(doc(db, `households/${hid}/${kind}`, i.id), { done: !i.done })}><Icon n="tick" s={13} /></button>
+      )}
+      {kind === "events" && <span className="dot" style={{ background: K.events.c }} />}
+      <button className="row-main" onClick={() => onOpen(i)}>
+        <span className="title">{i.title}</span>
+        {meta && <span className={`meta ${overdue ? "bad" : ""}`}>{meta}</span>}
+      </button>
+      {i.amount != null && <span className="amt">{money(i.amount)}</span>}
+    </div>
+  );
 }
 
-function Today({ hid, all, go }) {
-  const meals = useMeals(hid), t = meals[dayKey(new Date())] ?? {};
+/* ---------- Today ---------- */
+
+function Today({ hid, all, meals, go }) {
+  const h = new Date().getHours(), m = meals[dayKey(new Date())] ?? {};
   const now = Date.now(), week = now + 7 * 864e5;
-  const soon = [...all.events, ...all.reminders].filter((i) => !i.done && i.date && i.date.toMillis() >= now - 36e5 && i.date.toMillis() < week).sort((a, b) => a.date - b.date);
-  const open = (k) => all[k].filter((i) => !i.done);
-  const Section = ({ k, render }) => open(k).length > 0 && (
-    <section className="card"><h3 onClick={() => go(k)}>{KINDS.find((x) => x[0] === k)[1]} <span className="muted">{open(k).length}</span></h3>
-      {open(k).slice(0, 6).map((i) => <div key={i.id} className="row">{render(i)}</div>)}</section>
+  const soon = [...all.events, ...open(all.reminders)].filter((i) => i.date && i.date.toMillis() >= now - 36e5 && i.date.toMillis() < week).sort((a, b) => a.date - b.date);
+  const unpaid = open(all.bills).reduce((s, i) => s + (i.amount ?? 0), 0);
+  const Stat = ({ k, label, value }) => (
+    <button className="stat" onClick={() => go(k)}><Chip n={K[k].i} c={K[k].c} s="sm" /><b>{value}</b><span>{label}</span></button>
   );
-  return (<>
-    <h1>{new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h1>
-    <div className="grid">
-      <section className="card" onClick={() => go("meals")}><h3>Meals today</h3>
-        {["breakfast", "lunch", "dinner"].map((s) => <div key={s} className="row"><span className="muted cap">{s}</span><b>{t[s] || "—"}</b></div>)}
+  const Mini = ({ k }) => {
+    const list = open(all[k]);
+    return (
+      <section className="card span-4">
+        <button className="card-head" onClick={() => go(k)}><Chip n={K[k].i} c={K[k].c} s="sm" /><h3>{K[k].t}</h3><span className="muted">{list.length}</span><Icon n="chev" s={16} /></button>
+        {list.length ? list.slice(0, 5).map((i) => <Row key={i.id} hid={hid} kind={k} i={i} onOpen={() => go(k)} />) : <p className="empty">All clear</p>}
+        {list.length > 5 && <button className="more" onClick={() => go(k)}>{list.length - 5} more</button>}
       </section>
-      {soon.length > 0 && <section className="card"><h3>Coming up</h3>{soon.slice(0, 6).map((i) => <div key={i.id} className="row"><span>{i.title}</span><span className="muted">{when(i.date)}</span></div>)}</section>}
-      <Section k="tasks" render={(i) => <span>{i.title}</span>} />
-      <Section k="bills" render={(i) => <><span>{i.title}</span><span>{i.amount != null && money(i.amount)}</span></>} />
-      <Section k="groceries" render={(i) => <span>{i.title}</span>} />
+    );
+  };
+  return (<>
+    <Head eyebrow={new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })} title={h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"} />
+    <div className="stats">
+      <Stat k="tasks" label="Open tasks" value={open(all.tasks).length} />
+      <Stat k="groceries" label="To buy" value={open(all.groceries).length} />
+      <Stat k="bills" label="Unpaid" value={money(unpaid)} />
+      <Stat k="events" label="This week" value={soon.length} />
+    </div>
+    <div className="dash">
+      <section className="card span-5">
+        <button className="card-head" onClick={() => go("meals")}><Chip n="meal" c={MEAL_C} s="sm" /><h3>Today's meals</h3><span className="muted">Plan week</span><Icon n="chev" s={16} /></button>
+        {SLOTS.map((s) => <div key={s} className="kv"><span>{s}</span><b className={m[s] ? "" : "muted"}>{m[s] || "Not planned"}</b></div>)}
+      </section>
+      <section className="card span-7">
+        <div className="card-head"><Chip n="cal" c={K.events.c} s="sm" /><h3>Coming up</h3><span className="muted">7 days</span></div>
+        {soon.length ? soon.slice(0, 6).map((i) => {
+          const d = i.date.toDate();
+          return (
+            <button key={i.id} className="agenda" onClick={() => go(all.events.includes(i) ? "events" : "reminders")}>
+              <span className="datebox"><small>{d.toLocaleDateString(undefined, { weekday: "short" })}</small><b>{d.getDate()}</b></span>
+              <span className="grow"><span className="title">{i.title}</span><span className="meta">{d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span></span>
+              <span className="dot" style={{ background: all.events.includes(i) ? K.events.c : K.reminders.c }} />
+            </button>
+          );
+        }) : <p className="empty">Nothing scheduled this week</p>}
+      </section>
+      <Mini k="tasks" /><Mini k="groceries" /><Mini k="bills" />
     </div>
   </>);
 }
 
-function Meals({ hid }) {
-  const meals = useMeals(hid);
+/* ---------- Meals ---------- */
+
+function MealsPage({ hid, meals }) {
+  const [week, setWeek] = useState(0);
+  const days = Array.from({ length: 7 }, (_, n) => addDays(week * 7 + n)), today = dayKey(new Date());
   const save = (key, slot, v) => setDoc(doc(db, `households/${hid}/meals/${key}`), { [slot]: v }, { merge: true });
+  const fmt = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (<>
-    <h1>Meals</h1>
-    <div className="meals">
-      {Array.from({ length: 14 }, (_, n) => addDays(n)).map((d) => {
+    <Head eyebrow={`${fmt(days[0])} – ${fmt(days[6])}`} title="Meal plan">
+      <div className="seg">{["This week", "Next week"].map((t, n) => <button key={t} aria-selected={week === n} onClick={() => setWeek(n)}>{t}</button>)}</div>
+    </Head>
+    <div className="card mealgrid">
+      <div className="mg-row mg-head"><span />{SLOTS.map((s) => <span key={s}>{s}</span>)}</div>
+      {days.map((d) => {
         const key = dayKey(d), m = meals[key] ?? {};
         return (
-          <section key={key} className="card">
-            <h3>{n0(d)}</h3>
-            {["breakfast", "lunch", "dinner"].map((s) => (
-              <label key={s} className="row"><span className="muted cap">{s}</span>
-                <input key={m[s] ?? ""} defaultValue={m[s] ?? ""} placeholder="—" onBlur={(e) => e.target.value !== (m[s] ?? "") && save(key, s, e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.target.blur()} />
+          <div key={key} className={`mg-row ${key === today ? "today" : ""}`}>
+            <div className="mg-day"><small>{d.toLocaleDateString(undefined, { weekday: "short" })}</small><b>{d.getDate()}</b>{key === today && <em>Today</em>}</div>
+            {SLOTS.map((s) => (
+              <label key={s} className="mg-cell"><span>{s}</span>
+                <input key={m[s] ?? ""} defaultValue={m[s] ?? ""} placeholder="Add dish"
+                  onBlur={(e) => e.target.value !== (m[s] ?? "") && save(key, s, e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && e.target.blur()} />
               </label>
             ))}
-          </section>
+          </div>
         );
       })}
     </div>
   </>);
 }
-const n0 = (d) => (dayKey(d) === dayKey(new Date()) ? "Today" : dayKey(d) === dayKey(addDays(1)) ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }));
 
-function Items({ hid, kind, items }) {
-  const [edit, setEdit] = useState(null), [quick, setQuick] = useState("");
-  const col = `households/${hid}/${kind}`, title = KINDS.find((k) => k[0] === kind)[1];
-  const sorted = useMemo(() => [...items].sort((a, b) => (a.done - b.done) || ((a.date?.toMillis() ?? 0) - (b.date?.toMillis() ?? 0))), [items]);
-  const add = (data) => addDoc(collection(db, col), { title: "", note: "", done: false, createdAt: Timestamp.now(), by: auth.currentUser.uid, ...data });
-  const save = (it) => {
-    const { id, ...data } = it;
-    return id ? setDoc(doc(db, col, id), data) : add(data);
-  };
-  const submitQuick = (e) => { e.preventDefault(); if (quick.trim()) add({ title: quick.trim(), ...(dateRequired(kind) && { date: Timestamp.now() }) }); setQuick(""); };
-  const total = kind === "bills" && items.filter((i) => !i.done).reduce((s, i) => s + (i.amount ?? 0), 0);
+/* ---------- Lists ---------- */
+
+function Lists({ count, go }) {
   return (<>
-    <header className="bar">
-      <h1>{title}</h1>
-      {kind === "groceries" && items.some((i) => i.done) && <button onClick={() => items.filter((i) => i.done).forEach((i) => deleteDoc(doc(db, col, i.id)))}>Clear bought</button>}
-      <button className="primary" onClick={() => setEdit({ title: "", note: "", done: false, createdAt: Timestamp.now(), ...(dateRequired(kind) && { date: Timestamp.now() }) })}>+ Add</button>
-    </header>
-    {total ? <p className="muted">Unpaid: <b>{money(total)}</b></p> : null}
-    <form onSubmit={submitQuick}><input className="quick" placeholder={`Quick add to ${title.toLowerCase()}…`} value={quick} onChange={(e) => setQuick(e.target.value)} /></form>
-    <div className="card list">
-      {!sorted.length && <p className="muted center-text">Nothing here yet.</p>}
-      {sorted.map((i) => (
-        <div key={i.id} className={`row item ${i.done ? "done" : ""}`}>
-          {checkable(kind) && <input type="checkbox" checked={i.done} onChange={() => updateDoc(doc(db, col, i.id), { done: !i.done })} />}
-          <div className="grow" onClick={() => setEdit(i)}>
-            <div>{i.title}</div>
-            {(i.note || i.date) && <small className="muted">{[i.date && when(i.date), i.note].filter(Boolean).join(" · ")}</small>}
-          </div>
-          {i.amount != null && <b>{money(i.amount)}</b>}
-        </div>
+    <Head title="Lists" />
+    <div className="tiles">
+      {KINDS.map((x) => (
+        <button key={x.k} className="tile" onClick={() => go(x.k)}><Chip n={x.i} c={x.c} /><b>{count(x.k)}</b><span>{x.t}</span></button>
       ))}
     </div>
+  </>);
+}
+
+function groupsFor(kind, list) {
+  if (!hasDate(kind)) return [[kind === "groceries" ? "To buy" : "Open", list]];
+  const start = new Date().setHours(0, 0, 0, 0), end = start + 864e5, g = { Overdue: [], Today: [], Upcoming: [], "No date": [] };
+  for (const i of list) {
+    const t = i.date?.toMillis();
+    (g[t == null ? "No date" : t < start ? (kind === "events" ? "Past" : "Overdue") : t < end ? "Today" : "Upcoming"] ??= []).push(i);
+  }
+  return Object.entries(g).filter(([, v]) => v.length);
+}
+
+function Items({ hid, kind, items, back }) {
+  const [edit, setEdit] = useState(null), [quick, setQuick] = useState(""), [showDone, setShowDone] = useState(false);
+  const x = K[kind], col = `households/${hid}/${kind}`;
+  const sorted = useMemo(() => [...items].sort((a, b) => (a.date?.toMillis() ?? Infinity) - (b.date?.toMillis() ?? Infinity)), [items]);
+  const todo = checkable(kind) ? open(sorted) : sorted, done = sorted.filter((i) => i.done && checkable(kind));
+  const fresh = () => ({ title: "", note: "", done: false, createdAt: Timestamp.now(), ...(dateRequired(kind) && { date: Timestamp.now() }) });
+  const add = (data) => addDoc(collection(db, col), { ...fresh(), by: auth.currentUser.uid, ...data });
+  const save = ({ id, ...data }) => (id ? setDoc(doc(db, col, id), data) : add(data));
+  const submitQuick = (e) => { e.preventDefault(); if (quick.trim()) add({ title: quick.trim() }); setQuick(""); };
+  const unpaid = kind === "bills" && todo.reduce((s, i) => s + (i.amount ?? 0), 0);
+  const list = (l) => <div className="card list">{l.map((i) => <Row key={i.id} hid={hid} kind={kind} i={i} onOpen={setEdit} />)}</div>;
+  return (<>
+    <Head back={back} eyebrow={checkable(kind) ? `${todo.length} open` : `${items.length} total`} title={x.t}>
+      {kind === "groceries" && done.length > 0 && <button className="btn ghost" onClick={() => done.forEach((i) => deleteDoc(doc(db, col, i.id)))}>Clear bought</button>}
+      <button className="btn primary" onClick={() => setEdit(fresh())}><Icon n="plus" s={18} /><span className="d-only">New {x.one}</span></button>
+    </Head>
+    {unpaid > 0 && <div className="banner" style={{ "--c": x.c }}><span>Unpaid total</span><b>{money(unpaid)}</b></div>}
+    {kind !== "notes" && (
+      <form className="quick" onSubmit={submitQuick}>
+        <span className="quick-plus" style={{ color: x.c }}><Icon n="plus" s={18} /></span>
+        <input placeholder={`Add ${x.one}${dateRequired(kind) ? " for now" : ""}…`} value={quick} onChange={(e) => setQuick(e.target.value)} aria-label={`Quick add ${x.one}`} />
+      </form>
+    )}
+    {kind === "notes" ? (
+      <div className="notes">{[...items].reverse().map((n) => (
+        <button key={n.id} className="card note" onClick={() => setEdit(n)}><h3>{n.title}</h3>{n.note && <p>{n.note}</p>}<small>{n.createdAt?.toDate().toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small></button>
+      ))}</div>
+    ) : groupsFor(kind, todo).map(([label, l]) => <section key={label} className="group"><h2 className="label">{label}<span>{l.length}</span></h2>{list(l)}</section>)}
+    {!items.length && <div className="empty-state"><Chip n={x.i} c={x.c} /><h3>No {x.t.toLowerCase()} yet</h3><p className="muted">Add your first {x.one} to share it with the household.</p></div>}
+    {done.length > 0 && (<section className="group">
+      <button className="label toggle" onClick={() => setShowDone(!showDone)} aria-expanded={showDone}>{kind === "groceries" ? "In cart" : "Completed"}<span>{done.length}</span><Icon n="chev" s={14} /></button>
+      {showDone && list(done)}
+    </section>)}
     {edit && <Editor kind={kind} item={edit} close={() => setEdit(null)} save={save} remove={edit.id && (() => deleteDoc(doc(db, col, edit.id)))} />}
   </>);
 }
 
 function Editor({ kind, item, close, save, remove }) {
-  const [it, setIt] = useState(item);
+  const [it, setIt] = useState(item), [out, setOut] = useState(false);
   const set = (k, v) => setIt((x) => ({ ...x, [k]: v }));
-  const submit = (e) => { e.preventDefault(); if (it.title.trim()) { save(it); close(); } };
+  const done = () => { setOut(true); setTimeout(close, 170); };
+  useEffect(() => { const f = (e) => e.key === "Escape" && done(); addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, []);
+  const submit = (e) => { e.preventDefault(); if (it.title.trim()) { save({ ...it, title: it.title.trim() }); done(); } };
   return (
-    <div className="scrim" onClick={close} onKeyDown={(e) => e.key === "Escape" && close()}>
-      <form className="card sheet" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h3>{item.id ? "Edit" : "New"}</h3>
-        <input autoFocus placeholder="Title" value={it.title} onChange={(e) => set("title", e.target.value)} />
-        {hasDate(kind) && <input type="datetime-local" value={toLocalInput(it.date)} required={dateRequired(kind)}
-          onChange={(e) => set("date", e.target.value ? Timestamp.fromDate(new Date(e.target.value)) : null)} />}
-        {kind === "bills" && <input type="number" step="0.01" placeholder="Amount" value={it.amount ?? ""} onChange={(e) => set("amount", e.target.value === "" ? null : Number(e.target.value))} />}
-        <textarea placeholder="Notes" rows={kind === "notes" ? 10 : 3} value={it.note} onChange={(e) => set("note", e.target.value)} />
-        <div className="bar">
-          {remove && <button type="button" className="danger" onClick={() => { remove(); close(); }}>Delete</button>}
+    <div className={`scrim ${out ? "out" : ""}`} onClick={done}>
+      <form className="drawer" onClick={(e) => e.stopPropagation()} onSubmit={submit} role="dialog" aria-modal="true" aria-label={`${item.id ? "Edit" : "New"} ${K[kind].one}`}>
+        <header><Chip n={K[kind].i} c={K[kind].c} s="sm" /><h2 className="grow">{item.id ? "Edit" : "New"} {K[kind].one}</h2>
+          <button type="button" className="icon-btn" onClick={done} aria-label="Close"><Icon n="x" /></button></header>
+        <input className="title-input" autoFocus placeholder="Title" value={it.title} onChange={(e) => set("title", e.target.value)} aria-label="Title" />
+        {hasDate(kind) && <label className="field"><span>{kind === "bills" ? "Due" : kind === "events" ? "Starts" : "Date"}</span>
+          <input type="datetime-local" value={toLocalInput(it.date)} required={dateRequired(kind)} onChange={(e) => set("date", e.target.value ? Timestamp.fromDate(new Date(e.target.value)) : null)} /></label>}
+        {kind === "bills" && <label className="field"><span>Amount</span><input type="number" step="0.01" inputMode="decimal" placeholder="0.00" value={it.amount ?? ""} onChange={(e) => set("amount", e.target.value === "" ? null : Number(e.target.value))} /></label>}
+        <label className="field grow-field"><span>{kind === "notes" ? "Note" : "Notes"}</span><textarea rows={kind === "notes" ? 12 : 4} value={it.note} onChange={(e) => set("note", e.target.value)} /></label>
+        <footer>
+          {remove && <button type="button" className="btn ghost danger" onClick={() => { remove(); done(); }}><Icon n="trash" s={18} />Delete</button>}
           <span className="grow" />
-          <button type="button" onClick={close}>Cancel</button>
-          <button className="primary">Save</button>
-        </div>
+          <button type="button" className="btn ghost" onClick={done}>Cancel</button>
+          <button className="btn primary" disabled={!it.title.trim()}>Save</button>
+        </footer>
       </form>
     </div>
   );
 }
 
+/* ---------- Household ---------- */
+
 function Household({ house }) {
+  const [copied, setCopied] = useState(false);
   if (!house) return null;
+  const text = `Join our HomeBase household with code ${house.joinCode}`;
+  const copy = () => navigator.clipboard.writeText(house.joinCode).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); });
   return (<>
-    <h1>Household</h1>
-    <section className="card">
-      <div className="row"><span className="muted">Name</span><b>{house.name}</b></div>
-      <div className="row"><span className="muted">Owner</span><span>{house.ownerEmail}</span></div>
-      <div className="row"><span className="muted">Members</span><span>{house.members.length}</span></div>
-      <div className="row"><span className="muted">Join code</span><code>{house.joinCode}</code>
-        <button onClick={() => navigator.clipboard.writeText(house.joinCode)}>Copy</button></div>
-      <p className="muted">Share the code. New members get verified by a one-time code sent to the owner's email.</p>
-    </section>
-    <button onClick={() => signOut(auth)}>Sign out ({auth.currentUser.email})</button>
+    <Head eyebrow={`${house.members.length} member${house.members.length === 1 ? "" : "s"}`} title={house.name} />
+    <div className="dash">
+      <section className="card span-7 invite">
+        <p className="eyebrow">Invite someone</p>
+        <div className="code">{house.joinCode}</div>
+        <p className="muted">They enter this code in HomeBase, then you'll get a 6-digit verification code by email to confirm it's them.</p>
+        <div className="actions">
+          <button className="btn" onClick={copy}><Icon n={copied ? "tick" : "copy"} s={18} />{copied ? "Copied" : "Copy code"}</button>
+          {navigator.share && <button className="btn" onClick={() => navigator.share({ text })}><Icon n="share" s={18} />Share</button>}
+        </div>
+      </section>
+      <section className="card span-5">
+        <div className="kv"><span>Owner</span><b>{house.ownerEmail}</b></div>
+        <div className="kv"><span>Signed in as</span><b>{auth.currentUser.email}</b></div>
+        <div className="kv"><span>Members</span><b>{house.members.length}</b></div>
+        <button className="btn ghost danger full" onClick={() => signOut(auth)}><Icon n="out" s={18} />Sign out</button>
+      </section>
+    </div>
   </>);
 }

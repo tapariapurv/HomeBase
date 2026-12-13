@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // Shared by the app, widgets, watch app and watch widgets. No Firebase here.
 
@@ -15,6 +16,20 @@ enum Kind: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .tasks: "checklist"; case .reminders: "bell"; case .groceries: "cart"
         case .notes: "note.text"; case .bills: "creditcard"; case .events: "calendar"
+        }
+    }
+    /// Same palette as web (App.jsx KINDS) and Android.
+    var color: Color {
+        switch self {
+        case .tasks: Color(red: 0.23, green: 0.51, blue: 0.96); case .reminders: Color(red: 0.98, green: 0.45, blue: 0.09)
+        case .groceries: Color(red: 0.09, green: 0.64, blue: 0.29); case .notes: Color(red: 0.92, green: 0.70, blue: 0.03)
+        case .bills: Color(red: 0.55, green: 0.36, blue: 0.96); case .events: Color(red: 0.94, green: 0.27, blue: 0.27)
+        }
+    }
+    var singular: String {
+        switch self {
+        case .tasks: "task"; case .reminders: "reminder"; case .groceries: "item"
+        case .notes: "note"; case .bills: "bill"; case .events: "event"
         }
     }
     var hasDate: Bool { self != .notes && self != .groceries }
