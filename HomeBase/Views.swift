@@ -2,10 +2,49 @@ import SwiftUI
 import FirebaseAuth
 
 let currency = Locale.current.currencyCode ?? "USD"
+// Hearth design language (see web/src/styles.css): warm paper, one clay accent, serif display type, arch-shaped icons.
 extension Color {
-    static let brand = Color(red: 0.36, green: 0.36, blue: 0.84) // web --accent
-    static let meal = Color(red: 0.08, green: 0.72, blue: 0.65)
-    static let card = Color(.secondarySystemGroupedBackground)
+    static let brand = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: 0xE07A55)) : UIColor(Color(hex: 0xB5502F)) })
+    static let meal = Color(hex: 0x2B8C82)
+    static let paper = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: 0x15120F)) : UIColor(Color(hex: 0xF6F1E9)) })
+    static let card = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: 0x1E1A16)) : UIColor(Color(hex: 0xFFFDF9)) })
+}
+extension Font {
+    static func serif(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font { .system(style, design: .serif).weight(weight) }
+}
+extension View {
+    /// Warm paper behind lists and forms, with warm rows.
+    func paper() -> some View { scrollContentBackground(.hidden).background(Color.paper) }
+}
+
+/// The doorway arch from the logo: round top, softly squared bottom.
+struct Arch: Shape {
+    func path(in r: CGRect) -> Path {
+        let w = r.width / 2, b = min(r.width, r.height) * 0.28
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY - b))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + w))
+        p.addArc(center: CGPoint(x: r.midX, y: r.minY + w), radius: w, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - b))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - b, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + b, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - b), control: CGPoint(x: r.minX, y: r.maxY))
+        return p
+    }
+}
+
+/// The HomeBase mark, drawn natively (same artwork as brand/mark.svg).
+struct LogoMark: View {
+    var size: CGFloat = 56
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Arch().fill(Color.brand).frame(width: size * 0.56, height: size * 0.64)
+            Capsule().fill(Color.paper).frame(width: size * 0.19, height: size * 0.36).offset(y: size * 0.09).clipped()
+            Circle().fill(Color(hex: 0xF2B544)).frame(width: size * 0.11).offset(y: -size * 0.37)
+        }
+        .frame(width: size, height: size * 0.64).clipped()
+        .accessibilityHidden(true)
+    }
 }
 
 // MARK: Building blocks
@@ -15,8 +54,8 @@ struct IconTile: View {
     var size: CGFloat = 30
     var body: some View {
         Image(systemName: icon).font(.system(size: size * 0.46, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+            .frame(width: size, height: size * 1.06).padding(.top, size * 0.06)
+            .background(color.gradient, in: Arch())
     }
 }
 
@@ -84,7 +123,7 @@ struct ItemRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if kind.checkable {
-                Button { var i = item; i.done.toggle(); live.save(i) } label: {
+                Button { var i = item; i.done.toggle(); UIImpactFeedbackGenerator(style: .light).impactOccurred(); live.save(i) } label: {
                     ZStack {
                         Circle().strokeBorder(item.done ? kind.color : Color(.tertiaryLabel), lineWidth: 1.8)
                         if item.done {
@@ -110,7 +149,7 @@ struct ItemRow: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture { open?(item) }
-        .animation(.easeOut(duration: 0.15), value: item.done)
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: item.done)
     }
     var overdue: Bool { kind.checkable && !item.done && (item.date.map { $0 < .now } ?? false) }
     var meta: String? {
@@ -207,7 +246,7 @@ struct TodayView: View {
             .padding()
             .frame(maxWidth: 1100).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.paper)
         .navigationTitle(greeting)
     }
     var greeting: String {
@@ -221,7 +260,7 @@ struct TodayView: View {
             layout {
                 IconTile(icon: k.icon, color: k.color, size: 36)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(value).font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text(value).font(.serif(.title2)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.6)
                     Text(label).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -257,7 +296,7 @@ struct TodayView: View {
                 HStack(spacing: 12) {
                     VStack(spacing: 0) {
                         Text(i.date!, format: .dateTime.weekday(.abbreviated)).font(.caption2.weight(.bold)).foregroundStyle(.red).textCase(.uppercase)
-                        Text(i.date!, format: .dateTime.day()).font(.title3.weight(.semibold))
+                        Text(i.date!, format: .dateTime.day()).font(.serif(.title2))
                     }
                     .frame(width: 40)
                     VStack(alignment: .leading, spacing: 1) {
@@ -312,6 +351,7 @@ struct MealsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .paper()
         .navigationTitle("Meal plan")
     }
 }
@@ -345,7 +385,7 @@ struct ListsView: View {
                             HStack {
                                 IconTile(icon: k.icon, color: k.color, size: 34)
                                 Spacer()
-                                Text("\(store.open(k).count)").font(.title2.bold()).monospacedDigit()
+                                Text("\(store.open(k).count)").font(.serif(.title)).monospacedDigit().contentTransition(.numericText())
                             }
                             Text(k.title).font(.headline)
                         }
@@ -357,7 +397,7 @@ struct ListsView: View {
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.paper)
         .navigationTitle("Lists")
     }
 }
@@ -376,7 +416,7 @@ struct ItemsView: View {
                 HStack {
                     Text("Unpaid total").foregroundStyle(.white.opacity(0.85))
                     Spacer()
-                    Text(open.reduce(0) { $0 + ($1.amount ?? 0) }, format: .currency(code: currency)).font(.title2.bold()).foregroundStyle(.white)
+                    Text(open.reduce(0) { $0 + ($1.amount ?? 0) }, format: .currency(code: currency)).font(.serif(.title)).foregroundStyle(.white)
                 }
                 .listRowBackground(kind.color)
             }
@@ -405,6 +445,7 @@ struct ItemsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .paper()
         .navigationTitle(kind.title)
         .toolbar {
             if kind == .groceries, !done.isEmpty {
@@ -452,6 +493,7 @@ struct ItemEditor: View {
                     Button("Delete \(kind.singular)", role: .destructive) { delete(item); dismiss() }
                 }
             }
+            .paper()
             .navigationTitle(item.id == nil ? "New \(kind.singular)" : "Edit \(kind.singular)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -477,7 +519,7 @@ struct SettingsView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Invite someone").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        Text(h.joinCode).font(.system(size: 34, weight: .bold, design: .monospaced)).tracking(3).textSelection(.enabled)
+                        Text(h.joinCode).font(.system(size: 34, weight: .semibold, design: .serif)).tracking(3).textSelection(.enabled)
                         Text("They enter this code in HomeBase, then you get a 6-digit code by email to confirm it's them.")
                             .font(.footnote).foregroundStyle(.secondary)
                         HStack {
@@ -501,6 +543,7 @@ struct SettingsView: View {
             }
             Button("Sign out", role: .destructive) { try? Auth.auth().signOut() }
         }
+        .paper()
         .navigationTitle(session.household?.name ?? "Household")
     }
 }

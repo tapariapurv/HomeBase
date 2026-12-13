@@ -13,6 +13,13 @@ import WatchConnectivity
     let configured = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
     init() {
         if configured { FB.setup() }
+        // Hearth: serif (New York) navigation titles everywhere.
+        func serif(_ size: CGFloat, _ w: UIFont.Weight) -> UIFont {
+            let f = UIFont.systemFont(ofSize: size, weight: w)
+            return UIFont(descriptor: f.fontDescriptor.withDesign(.serif) ?? f.fontDescriptor, size: size)
+        }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, .semibold)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, .semibold)]
         #if !targetEnvironment(macCatalyst)
         PhoneLink.shared.start()
         #endif
@@ -106,7 +113,7 @@ struct RootView: View {
         Group {
             if session.loading { ProgressView() }
             else if session.user == nil && session.householdId != "demo" { AuthView() }
-            else if let hid = session.householdId { MainView(hid: hid).id(hid).sheet(isPresented: $welcome) { WelcomeView() } }
+            else if let hid = session.householdId { MainView(hid: hid).id(hid).sheet(isPresented: $welcome) { WelcomeView().background(Color.paper.ignoresSafeArea()) } }
             else { OnboardingView() }
         }
         .environmentObject(session)
@@ -122,9 +129,9 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                IconTile(icon: "house.fill", color: .brand, size: 56)
+                LogoMark(size: 64)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(creating ? "Create your account" : "Welcome back").font(.largeTitle.bold())
+                    Text(creating ? "Create your account" : "Welcome back").font(.serif(.largeTitle))
                     Text("Meals, lists, bills and plans, shared with everyone at home.").foregroundStyle(.secondary)
                 }
                 Picker("Mode", selection: $creating) { Text("Sign in").tag(false); Text("Create account").tag(true) }
@@ -149,7 +156,7 @@ struct AuthView: View {
             }
             .padding(24).padding(.top, 32).frame(maxWidth: 440).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.paper)
     }
     func run(_ f: @escaping () async throws -> Void) {
         Task { busy = true; defer { busy = false }; do { error = nil; try await f() } catch { self.error = error.localizedDescription } }
@@ -167,7 +174,7 @@ struct OnboardingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Set up your home").font(.largeTitle.bold())
+                Text("Set up your home").font(.serif(.largeTitle))
                 Text("Signed in as \(session.user?.email ?? "")").foregroundStyle(.secondary)
                 option("Start a household", "You'll be the owner and get a code to invite others.", "house.fill", .brand) {
                     TextField("Household name", text: $name).textFieldStyle(.roundedBorder)
@@ -192,7 +199,7 @@ struct OnboardingView: View {
             }
             .padding(24).padding(.top, 16).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.paper)
     }
     func option<C: View>(_ title: String, _ sub: String, _ icon: String, _ color: Color, @ViewBuilder _ content: () -> C) -> some View {
         HStack(alignment: .top, spacing: 14) {
@@ -251,7 +258,7 @@ struct WelcomeView: View {
     func page<C: View>(_ icon: String, _ color: Color, _ title: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             IconTile(icon: icon, color: color, size: 52)
-            Text(title).font(.largeTitle.bold())
+            Text(title).font(.serif(.largeTitle))
             c()
             Spacer()
         }.padding(24).frame(maxWidth: 560, alignment: .leading)

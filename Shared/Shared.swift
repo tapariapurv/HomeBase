@@ -18,12 +18,12 @@ enum Kind: String, CaseIterable, Identifiable, Codable {
         case .notes: "note.text"; case .bills: "creditcard"; case .events: "calendar"
         }
     }
-    /// Same palette as web (App.jsx KINDS) and Android.
+    /// Hearth palette: same values as web (App.jsx KINDS) and Android.
     var color: Color {
         switch self {
-        case .tasks: Color(red: 0.23, green: 0.51, blue: 0.96); case .reminders: Color(red: 0.98, green: 0.45, blue: 0.09)
-        case .groceries: Color(red: 0.09, green: 0.64, blue: 0.29); case .notes: Color(red: 0.92, green: 0.70, blue: 0.03)
-        case .bills: Color(red: 0.55, green: 0.36, blue: 0.96); case .events: Color(red: 0.94, green: 0.27, blue: 0.27)
+        case .tasks: Color(hex: 0x3E6FB0); case .reminders: Color(hex: 0xD9822B)
+        case .groceries: Color(hex: 0x4F8A3C); case .notes: Color(hex: 0xC59A1E)
+        case .bills: Color(hex: 0x7B5299); case .events: Color(hex: 0xC2414B)
         }
     }
     var singular: String {
@@ -87,4 +87,8 @@ struct Snapshot: Codable {
                 "groceries": [SnapItem(id: "3", title: "Milk"), SnapItem(id: "4", title: "Eggs")],
                 "reminders": [SnapItem(id: "5", title: "Pick up kids", date: .now.addingTimeInterval(3600))],
                 "bills": [SnapItem(id: "6", title: "Electricity", date: .now.addingTimeInterval(86400 * 3), amount: 84)]])
+}
+
+extension Color {
+    init(hex: UInt32) { self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
 }

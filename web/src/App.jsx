@@ -14,15 +14,15 @@ async function backend(body) {
 // Same data model as the Apple/Android apps: households/{hid}/{kind}/{id}, households/{hid}/meals/{yyyy-MM-dd}.
 // Colours are shared with iOS (Shared.swift) and Android (MainActivity.kt).
 const KINDS = [
-  { k: "tasks", t: "Tasks", one: "task", i: "check", c: "#3b82f6" },
-  { k: "reminders", t: "Reminders", one: "reminder", i: "bell", c: "#f97316" },
-  { k: "groceries", t: "Groceries", one: "item", i: "cart", c: "#16a34a" },
-  { k: "bills", t: "Bills", one: "bill", i: "card", c: "#8b5cf6" },
-  { k: "events", t: "Calendar", one: "event", i: "cal", c: "#ef4444" },
-  { k: "notes", t: "Notes", one: "note", i: "note", c: "#eab308" },
+  { k: "tasks", t: "Tasks", one: "task", i: "check", c: "#3e6fb0" },
+  { k: "reminders", t: "Reminders", one: "reminder", i: "bell", c: "#d9822b" },
+  { k: "groceries", t: "Groceries", one: "item", i: "cart", c: "#4f8a3c" },
+  { k: "bills", t: "Bills", one: "bill", i: "card", c: "#7b5299" },
+  { k: "events", t: "Calendar", one: "event", i: "cal", c: "#c2414b" },
+  { k: "notes", t: "Notes", one: "note", i: "note", c: "#c59a1e" },
 ];
 const K = Object.fromEntries(KINDS.map((x) => [x.k, x]));
-const MEAL_C = "#14b8a6", SLOTS = ["breakfast", "lunch", "dinner"];
+const MEAL_C = "#2b8c82", SLOTS = ["breakfast", "lunch", "dinner"];
 const hasDate = (k) => k !== "notes" && k !== "groceries";
 const dateRequired = (k) => ["reminders", "events", "bills"].includes(k);
 const checkable = (k) => k !== "notes" && k !== "events";
@@ -50,6 +50,12 @@ const P = {
 };
 const Icon = ({ n, s = 20 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>
+);
+/** The HomeBase mark: a doorway arch with a warm light inside. Same artwork as brand/mark.svg and the app icons. */
+const Logo = ({ lg }) => (
+  <svg className={`logo ${lg ? "lg" : ""}`} viewBox="0 0 64 64" aria-hidden="true">
+    <path fill="var(--accent)" d="M14 54V31a18 18 0 0 1 36 0v23z" /><path fill="var(--bg)" d="M26 54V43a6 6 0 0 1 12 0v11z" /><circle cx="32" cy="27" r="3.6" fill="#f2b544" />
+  </svg>
 );
 const Chip = ({ n, c, s }) => <span className={`chip ${s ?? ""}`} style={{ background: c }}><Icon n={n} s={s === "sm" ? 13 : 16} /></span>;
 
@@ -86,7 +92,7 @@ export default function App() {
   const profile = useDoc(user ? `users/${user.uid}` : null);
   const hid = profile?.householdId;
   useEffect(() => { if (hid) enablePush(user.uid); }, [hid, user]);
-  if (user === undefined || (user && profile === undefined)) return <div className="splash"><span className="logo"><Icon n="home" /></span></div>;
+  if (user === undefined || (user && profile === undefined)) return <div className="splash"><Logo /></div>;
   if (!user) return location.hash === "#signin" || location.hash === "#signup" ? <Auth key={location.hash} /> : <Landing />;
   if (!hid) return <Onboarding user={user} />;
   return <Main key={hid} hid={hid} />;
@@ -112,8 +118,8 @@ function AuthShell({ children }) {
   return (
     <div className="auth">
       <aside className="auth-art">
-        <span className="logo lg"><Icon n="home" s={26} /></span>
-        <h1>Your household,<br />in sync.</h1>
+        <Logo lg />
+        <h1>Your household,<br /><em>in sync.</em></h1>
         <p>Meals, lists, bills and plans, shared with everyone at home on every device.</p>
         <div className="auth-chips">{KINDS.map((x) => <span key={x.k}><Chip n={x.i} c={x.c} s="sm" />{x.t}</span>)}</div>
       </aside>
@@ -129,7 +135,7 @@ function Auth() {
   return (
     <AuthShell>
       <form className="auth-form" onSubmit={submit}>
-        <a href="#" className="logo m-only" aria-label="HomeBase home"><Icon n="home" /></a>
+        <a href="#" className="m-only" aria-label="HomeBase home"><Logo /></a>
         <h2>{mode === "in" ? "Welcome back" : "Create your account"}</h2>
         <p className="muted">{mode === "in" ? "Sign in to your HomeBase." : "Use the household email to share its data, or your own and join with a code."}</p>
         <div className="seg" role="tablist">
@@ -214,20 +220,20 @@ function Landing() {
   return (
     <div className="lp">
       <header className="lp-nav">
-        <a href="#" className="lp-brand"><span className="logo"><Icon n="home" s={16} /></span>HomeBase</a>
+        <a href="#" className="lp-brand"><Logo />HomeBase</a>
         <nav><a className="btn ghost" href="#signin">Sign in</a><a className="btn primary" href="#signup">Get started</a></nav>
       </header>
       <section className="lp-hero">
         <div className="lp-copy">
           <p className="eyebrow">For the whole household</p>
-          <h1>Your home,<br />in sync.</h1>
+          <h1>Your home,<br /><em>in sync.</em></h1>
           <p className="lp-lede">Meals, groceries, tasks, bills and the family calendar, shared live between everyone you live with. Free, and it works offline.</p>
           <div className="lp-cta"><a className="btn primary lg" href="#signup">Create your household</a><a className="btn lg" href="#signin">I have an account</a></div>
           <p className="muted lp-small">iPhone · iPad · Apple Watch · Android · Web</p>
         </div>
         <div className="lp-shots" aria-hidden="true">
-          <img className="lp-tablet" src="/shot-tablet.jpg" alt="" width="1314" height="924" />
-          <img className="lp-phone" src="/shot-phone.jpg" alt="" width="700" height="1018" />
+          <img className="lp-tablet" fetchpriority="high" src="/shot-tablet.jpg" alt="" width="1314" height="924" />
+          <img className="lp-phone" decoding="async" src="/shot-phone.jpg" alt="" width="700" height="1018" />
         </div>
       </section>
       <section className="lp-sec">
@@ -309,13 +315,13 @@ function Main({ hid }) {
       {!online && <div className="offline" role="status">Offline. Changes are saved on this device and sync when you're back.</div>}
       {welcome && house && <Welcome house={house} owner={welcome === "owner"} done={() => { localStorage.removeItem("hb-welcome"); setWelcome(null); }} />}
       <aside className="side">
-        <div className="brand"><span className="logo"><Icon n="home" s={16} /></span><b>{house?.name ?? "HomeBase"}</b></div>
+        <div className="brand"><Logo /><b>{house?.name ?? "HomeBase"}</b></div>
         <Nav r="today" n="sun" c="var(--accent)" label="Today" />
         <Nav r="meals" n="meal" c={MEAL_C} label="Meals" />
         <p className="label">Lists</p>
         {KINDS.map((x) => <Nav key={x.k} r={x.k} n={x.i} c={x.c} label={x.t} n2={count(x.k)} />)}
         <span className="grow" />
-        <Nav r="home" n="home" c="#71717a" label="Household" />
+        <Nav r="home" n="home" c="#8c8377" label="Household" />
       </aside>
       <main className="main">
         {route === "today" && <Today hid={hid} all={all} meals={meals} go={go} />}
@@ -341,11 +347,15 @@ const Head = ({ eyebrow, title, back, children }) => (
   </header>
 );
 
+// Rows created after page load fade in once; existing rows (and re-visits) render instantly.
+const BOOT = Date.now(), SEEN = new Set();
+const isFresh = (i) => !SEEN.has(i.id) && (SEEN.add(i.id), (i.createdAt?.toMillis?.() ?? Date.now()) > BOOT);
+
 function Row({ hid, kind, i, onOpen }) {
   const overdue = i.date && !i.done && checkable(kind) && i.date.toMillis() < Date.now();
   const meta = [i.date && when(i.date, kind), i.note].filter(Boolean).join(" · ");
   return (
-    <div className={`row ${i.done ? "done" : ""}`}>
+    <div className={`row ${i.done ? "done" : ""} ${isFresh(i) ? "new" : ""}`}>
       {checkable(kind) && (
         <button className="check" style={{ "--c": K[kind].c }} aria-pressed={i.done} aria-label={i.done ? "Mark not done" : "Mark done"}
           onClick={() => updateDoc(doc(db, `households/${hid}/${kind}`, i.id), { done: !i.done })}><Icon n="tick" s={13} /></button>

@@ -32,3 +32,5 @@ export const setDoc = async (r, d, o) => write(r.doc, d, o?.merge), updateDoc = 
 export const addDoc = async (c, d) => write(`${c.col}/${++n}`, d);
 export const deleteDoc = async (r) => { const i = r.doc.lastIndexOf("/"), c = r.doc.slice(0, i); store[c] = store[c].filter((x) => x.id !== r.doc.slice(i + 1)); emit(); };
 export const writeBatch = () => ({ set: (r, d) => write(r.doc, d), commit: async () => {} });
+export const connectFirestoreEmulator = () => {};
+export const persistentMultipleTabManager = () => ({});

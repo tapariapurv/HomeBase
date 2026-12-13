@@ -68,15 +68,15 @@ import java.util.*
 
 // Colours match web (App.jsx KINDS) and iOS (Shared.swift).
 enum class Kind(val title: String, val one: String, val color: Color, val icon: ImageVector?) {
-    tasks("Tasks", "task", Color(0xFF3B82F6), Icons.Filled.CheckCircle), reminders("Reminders", "reminder", Color(0xFFF97316), Icons.Filled.Notifications),
-    groceries("Groceries", "item", Color(0xFF16A34A), Icons.Filled.ShoppingCart), notes("Notes", "note", Color(0xFFEAB308), Icons.Filled.Edit),
-    bills("Bills", "bill", Color(0xFF8B5CF6), null), events("Calendar", "event", Color(0xFFEF4444), Icons.Filled.DateRange);
+    tasks("Tasks", "task", Color(0xFF3E6FB0), Icons.Filled.CheckCircle), reminders("Reminders", "reminder", Color(0xFFD9822B), Icons.Filled.Notifications),
+    groceries("Groceries", "item", Color(0xFF4F8A3C), Icons.Filled.ShoppingCart), notes("Notes", "note", Color(0xFFC59A1E), Icons.Filled.Edit),
+    bills("Bills", "bill", Color(0xFF7B5299), null), events("Calendar", "event", Color(0xFFC2414B), Icons.Filled.DateRange);
     val hasDate get() = this != notes && this != groceries
     val dateRequired get() = this == reminders || this == events || this == bills
     val checkable get() = this != notes && this != events
 }
-val Brand = Color(0xFF5B5BD6)
-val MealColor = Color(0xFF14B8A6)
+val Brand = Color(0xFFB5502F)
+val MealColor = Color(0xFF2B8C82)
 
 data class Item(val id: String? = null, val title: String = "", val note: String = "", val date: Timestamp? = null,
                 val done: Boolean = false, val amount: Double? = null, val createdAt: Timestamp = Timestamp.now())
@@ -181,15 +181,22 @@ class MainActivity : ComponentActivity() {
 fun HomeTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFF7C7CF0), onPrimary = Color.White, background = Color(0xFF0E0E10), surface = Color(0xFF18181B),
-        surfaceContainer = Color(0xFF18181B), surfaceContainerLow = Color(0xFF18181B), surfaceContainerHigh = Color(0xFF232327),
-        outline = Color(0xFF8B8B93), outlineVariant = Color(0xFF27272A),
+        primary = Color(0xFFE07A55), onPrimary = Color.White, background = Color(0xFF15120F), surface = Color(0xFF1E1A16),
+        onBackground = Color(0xFFF3EDE4), onSurface = Color(0xFFF3EDE4), error = Color(0xFFE0707A),
+        surfaceContainer = Color(0xFF1E1A16), surfaceContainerLow = Color(0xFF1E1A16), surfaceContainerHigh = Color(0xFF2A241F),
+        outline = Color(0xFF968C7F), outlineVariant = Color(0xFF2E2822),
     ) else lightColorScheme(
-        primary = Brand, onPrimary = Color.White, background = Color(0xFFF6F5F2), surface = Color.White,
-        surfaceContainer = Color.White, surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFEFEEE9),
-        outline = Color(0xFF8B8B93), outlineVariant = Color(0xFFE7E5E0),
+        primary = Brand, onPrimary = Color.White, background = Color(0xFFF6F1E9), surface = Color(0xFFFFFDF9),
+        onBackground = Color(0xFF221D17), onSurface = Color(0xFF221D17), error = Color(0xFFC2414B),
+        surfaceContainer = Color(0xFFFFFDF9), surfaceContainerLow = Color(0xFFFFFDF9), surfaceContainerHigh = Color(0xFFEFE8DC),
+        outline = Color(0xFF8C8377), outlineVariant = Color(0xFFE6DDCF),
     )
-    MaterialTheme(colorScheme = scheme, content = content)
+    // Hearth: serif display type for titles and big numbers.
+    val t = Typography()
+    val serif = { s: androidx.compose.ui.text.TextStyle -> s.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif) }
+    MaterialTheme(colorScheme = scheme, content = content, typography = t.copy(
+        displaySmall = serif(t.displaySmall), headlineLarge = serif(t.headlineLarge), headlineMedium = serif(t.headlineMedium),
+        headlineSmall = serif(t.headlineSmall), titleLarge = serif(t.titleLarge)))
 }
 
 @Composable
@@ -226,9 +233,12 @@ fun Root() {
 
 /* ---------- Building blocks ---------- */
 
+/** The doorway arch from the logo: the shape of every icon chip. */
+val Arch = RoundedCornerShape(topStartPercent = 50, topEndPercent = 50, bottomStartPercent = 28, bottomEndPercent = 28)
+
 @Composable
 fun Tile(icon: ImageVector?, color: Color, size: Int = 30) =
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3).dp)).background(color), Alignment.Center) {
+    Box(Modifier.size(size.dp, (size * 1.06f).dp).clip(Arch).background(color), Alignment.Center) {
         if (icon != null) Icon(icon, null, Modifier.size((size * 0.55).dp), tint = Color.White)
         else Text("$", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.5).sp)
     }
@@ -253,7 +263,7 @@ fun Header(title: String, eyebrow: String? = null, back: (() -> Unit)? = null, a
         if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Column(Modifier.weight(1f)) {
             if (eyebrow != null) Text(eyebrow, color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge)
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()
     }
@@ -725,7 +735,7 @@ fun HouseholdScreen(s: Store) {
         Header(h["name"] as? String ?: "Household", "${(h["members"] as? List<*>)?.size ?: 0} members")
         Card {
             Text("Invite someone", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge)
-            Text(code, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            Text(code, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                 letterSpacing = 4.sp, modifier = Modifier.padding(vertical = 8.dp))
             Text("They enter this code in HomeBase, then you get a 6-digit code by email to confirm it's them.", color = MaterialTheme.colorScheme.outline,
                 style = MaterialTheme.typography.bodyMedium)
