@@ -13,3 +13,4 @@ android/app/google-services.json
 .firebase
 .vercel
 *-debug.log
+.taste-skill
