@@ -49,7 +49,8 @@ class TodayWidget : GlanceAppWidget() {
         val hid = db.collection("users").document(uid).get().await().getString("householdId")!!
         val root = db.collection("households").document(hid)
         val meal = root.collection("meals").document(dayKey(Date())).get().await()
-        suspend fun open(k: String) = root.collection(k).whereEqualTo("done", false).get().await().documents.mapNotNull { it.getString("title") }
+        suspend fun open(k: String) = root.collection(k).whereEqualTo("done", false).get().await().documents.mapNotNull { d ->
+            d.getString("title")?.plus(if (d.getString("every") != null) "  ↻" else Item(qty = d.getDouble("qty"), unit = d.getString("unit")).qtyLabel?.let { "  $it" } ?: "") }
         return Triple(SLOTS.associateWith { meal.getString(it).orEmpty() }, open("tasks"), open("groceries"))
     }
 }

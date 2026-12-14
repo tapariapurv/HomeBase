@@ -60,6 +60,11 @@ struct HomeView: View {
                         }
                     }
                 }
+                NavigationLink {
+                    List(link.snap.items(.vault)) { i in
+                        VStack(alignment: .leading) { Text(i.title).font(.headline); Text(i.note ?? "").font(.caption).foregroundStyle(.secondary) }
+                    }.navigationTitle(Kind.vault.title)
+                } label: { Label(Kind.vault.title, systemImage: Kind.vault.icon) }
             }
         }
         .navigationTitle("HomeBase")
@@ -87,7 +92,7 @@ struct WatchList: View {
                     HStack {
                         Image(systemName: "circle")
                         VStack(alignment: .leading) {
-                            Text(i.title)
+                            Text(i.line)
                             if let d = i.date { Text(d, format: .dateTime.weekday().hour().minute()).font(.caption2).foregroundStyle(.secondary) }
                         }
                     }

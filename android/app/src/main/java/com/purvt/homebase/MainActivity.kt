@@ -87,7 +87,15 @@ val MealColor = Color(0xFF2B8C82)
 
 data class Item(val id: String? = null, val title: String = "", val note: String = "", val date: Timestamp? = null,
                 val done: Boolean = false, val amount: Double? = null, val createdAt: Timestamp = Timestamp.now(),
-                val every: String? = null, val aisle: String? = null)
+                val every: String? = null, val aisle: String? = null, val qty: Double? = null, val unit: String? = null,
+                val byName: String? = null, val doneBy: String? = null, val doneAt: Timestamp? = null) {
+    val qtyLabel get() = unit?.let { "${num(qty ?: 1.0)} $it" } ?: qty?.takeIf { it > 1 }?.let { "×${num(it)}" }
+}
+fun num(d: Double) = if (d % 1 == 0.0) d.toLong().toString() else d.toString()
+/** Who did it travels with the item (members can't read each other's profiles). */
+fun me() = auth.currentUser?.let { it.displayName?.ifEmpty { null } ?: it.email?.substringBefore("@") }
+val UNITS = listOf("", "kg", "g", "lb", "L", "ml", "pack", "dozen")
+val CLEANUP = linkedMapOf(30 to "1 month", 90 to "3 months", 180 to "6 months", 365 to "1 year", 0 to "Never")
 
 /** Repeat rule stored as `every`; same logic as web and iOS. */
 val REPEAT = linkedMapOf("" to "Never", "day" to "Daily", "week" to "Weekly", "month" to "Monthly")
@@ -142,8 +150,13 @@ class Store(val hid: String, val ctx: Context) {
                 items[k] = s?.documents?.map { d ->
                     Item(d.id, d.getString("title") ?: "", d.getString("note") ?: "", d.getTimestamp("date"),
                         d.getBoolean("done") ?: false, d.getDouble("amount"), d.getTimestamp("createdAt") ?: Timestamp.now(),
-                        d.getString("every"), d.getString("aisle"))
+                        d.getString("every"), d.getString("aisle"), d.getDouble("qty"), d.getString("unit"),
+                        d.getString("byName"), d.getString("doneBy"), d.getTimestamp("doneAt"))
                 } ?: emptyList()
+                // Delete completed items older than the household's retention (0 = keep forever).
+                val keep = (house?.get("cleanupDays") as? Number)?.toLong() ?: 180
+                val cut = System.currentTimeMillis() - keep * 86_400_000
+                if (keep > 0) items[k]!!.filter { it.done && (it.doneAt ?: it.createdAt).toDate().time < cut }.forEach { delete(k, it) }
                 refreshWidget()
             }
         }
@@ -161,14 +174,24 @@ class Store(val hid: String, val ctx: Context) {
 
     fun open(k: Kind) = items[k].orEmpty().filter { !it.done }
     fun save(k: Kind, i: Item) {
-        val data = mapOf("title" to i.title, "note" to i.note, "date" to i.date, "done" to i.done, "amount" to i.amount,
+        // Same grocery already open: bump its quantity instead of adding a duplicate.
+        if (i.id == null && k == Kind.groceries) open(k).firstOrNull { it.title.equals(i.title.trim(), true) }?.let { d ->
+            val q = (d.qty ?: 1.0) + 1
+            root.collection(k.name).document(d.id!!).update("qty", q)
+            android.widget.Toast.makeText(ctx, "${d.title} is already on the list. Quantity now ${d.copy(qty = q).qtyLabel}.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val data = mapOf("qty" to i.qty, "unit" to i.unit, "byName" to (i.byName ?: if (i.id == null) me() else null),
+            "doneBy" to i.doneBy, "doneAt" to i.doneAt, "title" to i.title, "note" to i.note, "date" to i.date, "done" to i.done, "amount" to i.amount,
             "createdAt" to i.createdAt, "by" to auth.currentUser?.uid, "every" to i.every,
             "aisle" to (i.aisle ?: if (k == Kind.groceries) guessAisle(i.title) else null))
         if (i.id != null) root.collection(k.name).document(i.id).set(data) else root.collection(k.name).add(data)
     }
     /** Checking off a repeating item moves it to its next date instead of marking it done. */
     fun toggle(k: Kind, i: Item) = root.collection(k.name).document(i.id!!).let { d ->
-        if (!i.done && !i.every.isNullOrEmpty()) d.update("date", nextDate(i.date, i.every)) else d.update("done", !i.done) }
+        val by = mapOf("doneBy" to me(), "doneAt" to Timestamp.now())
+        if (!i.done && !i.every.isNullOrEmpty()) d.update(by + ("date" to nextDate(i.date, i.every)))
+        else d.update(if (i.done) mapOf("done" to false, "doneBy" to null, "doneAt" to null) else by + ("done" to true)) }
     fun delete(k: Kind, i: Item) = root.collection(k.name).document(i.id!!).delete()
     fun setMeal(key: String, slot: String, v: String) = root.collection("meals").document(key).set(mapOf(slot to v), SetOptions.merge())
 }
@@ -319,7 +342,8 @@ fun ItemRow(s: Store, k: Kind, i: Item, onOpen: ((Item) -> Unit)? = null) {
         Column(Modifier.weight(1f)) {
             Text(i.title, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (i.done) TextDecoration.LineThrough else null,
                 color = if (i.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-            val meta = listOfNotNull(i.every?.let { REPEAT[it] }?.let { "↻ $it" }, i.date?.let(::whenText), i.note.ifEmpty { null }).joinToString(" · ")
+            val meta = listOfNotNull(i.qtyLabel, i.every?.let { REPEAT[it] }?.let { "↻ $it" }, i.date?.let(::whenText), i.note.ifEmpty { null },
+                i.doneBy?.let { "✓ $it" } ?: i.byName?.let { "+ $it" }).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, maxLines = if (k.isNote) 3 else 1,
                 overflow = TextOverflow.Ellipsis, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline)
         }
@@ -710,6 +734,7 @@ fun Items(s: Store, k: Kind, back: () -> Unit) {
 fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete: (() -> Unit)?) {
     var it by remember { mutableStateOf(item) }
     var amount by remember { mutableStateOf(item.amount?.toString() ?: "") }
+    var qty by remember { mutableStateOf(num(item.qty ?: 1.0)) }
     var picking by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -725,6 +750,11 @@ fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete:
             if (k.repeats) Choice("Repeat", REPEAT.keys.toList(), it.every ?: "", { r -> REPEAT[r]!! }) { r ->
                 it = it.copy(every = r.ifEmpty { null }, date = it.date ?: if (r.isNotEmpty()) Timestamp.now() else null) }
             if (k == Kind.groceries) Choice("Aisle", AISLES.keys.toList(), it.aisle ?: guessAisle(it.title), { a -> a }) { a -> it = it.copy(aisle = a) }
+            if (k == Kind.groceries) {
+                OutlinedTextField(qty, { v -> qty = v }, Modifier.fillMaxWidth(), label = { Text("Quantity") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                Choice("Unit", UNITS, it.unit ?: "", { u -> u.ifEmpty { "items" } }) { u -> it = it.copy(unit = u.ifEmpty { null }) }
+            }
             if (k == Kind.bills) OutlinedTextField(amount, { v -> amount = v }, Modifier.fillMaxWidth(), label = { Text("Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             OutlinedTextField(it.note, { v -> it = it.copy(note = v) }, Modifier.fillMaxWidth(), label = { Text(if (k.isNote) "Note" else "Notes") },
@@ -733,7 +763,7 @@ fun Editor(k: Kind, item: Item, close: () -> Unit, save: (Item) -> Unit, delete:
                 delete?.let { d -> TextButton({ d(); close() }) { Icon(Icons.Filled.Delete, null); Spacer(Modifier.width(6.dp)); Text("Delete") } }
                 Spacer(Modifier.weight(1f))
                 TextButton(close) { Text("Cancel") }
-                Button({ save(it.copy(amount = amount.toDoubleOrNull())); close() }, enabled = it.title.isNotBlank()) { Text("Save") }
+                Button({ save(it.copy(amount = amount.toDoubleOrNull(), qty = if (k == Kind.groceries) qty.toDoubleOrNull() else it.qty)); close() }, enabled = it.title.isNotBlank()) { Text("Save") }
             }
         }
     }
@@ -803,6 +833,10 @@ fun HouseholdScreen(s: Store) {
                         .putExtra(Intent.EXTRA_TEXT, "Join our HomeBase household with code $code"), null))
                 }) { Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share") }
             }
+        }
+        Card {
+            Choice("Delete completed items after", CLEANUP.keys.map { it.toString() }, ((h["cleanupDays"] as? Number)?.toInt() ?: 180).toString(),
+                { d -> CLEANUP[d.toInt()]!! }) { d -> db.collection("households").document(s.hid).update("cleanupDays", d.toInt()) }
         }
         Card {
             listOf("Owner" to (h["ownerEmail"] as? String ?: ""), "Signed in as" to (auth.currentUser?.email ?: "")).forEachIndexed { n, (k, v) ->

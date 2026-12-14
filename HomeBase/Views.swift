@@ -1,5 +1,6 @@
 import SwiftUI
 import FirebaseAuth
+import FirebaseFirestore
 
 let currency = Locale.current.currencyCode ?? "USD"
 // Hearth design language (see web/src/styles.css): warm paper, one clay accent, serif display type, arch-shaped icons.
@@ -153,9 +154,10 @@ struct ItemRow: View {
     }
     var overdue: Bool { kind.checkable && !item.done && (item.date.map { $0 < .now } ?? false) }
     var meta: String? {
-        let p = [item.every.map { "↻ \($0 == "day" ? "daily" : $0 + "ly")" },
+        let p = [item.qtyLabel, item.every.map { "↻ \($0 == "day" ? "daily" : $0 + "ly")" },
                  item.date.map { kind == .bills ? $0.formatted(.dateTime.month().day()) : $0.formatted(.dateTime.weekday().month().day().hour().minute()) },
-                 item.note.isEmpty ? nil : item.note].compactMap { $0 }
+                 item.note.isEmpty ? nil : item.note,
+                 item.doneBy.map { "✓ \($0)" } ?? item.byName.map { "+ \($0)" }].compactMap { $0 }
         return p.isEmpty ? nil : p.joined(separator: " · ")
     }
 }
@@ -471,6 +473,14 @@ struct ItemsView: View {
             Button { editing = Item(date: kind.dateRequired ? .now : nil) } label: { Label("New \(kind.singular)", systemImage: "plus") }
                 .keyboardShortcut("n")
         }
+        .overlay(alignment: .top) {
+            if let t = live.toast {
+                Text(t).font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule()).padding(.top, 6).transition(.opacity)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: live.toast)
         .overlay { if live.items.isEmpty { EmptyState(title: "No \(kind.title.lowercased()) yet", icon: kind.icon, color: kind.color) } }
         .sheet(item: $editing) { ItemEditor(kind: kind, item: $0, save: live.save, delete: $0.id == nil ? nil : live.delete) }
     }
@@ -516,6 +526,16 @@ struct ItemEditor: View {
                 if kind == .groceries {
                     Picker("Aisle", selection: Binding(get: { item.aisle ?? guessAisle(item.title) }, set: { item.aisle = $0 })) {
                         ForEach(aisles, id: \.self) { Text($0) }
+                    }
+                }
+                if kind == .groceries {
+                    HStack {
+                        Text("Quantity")
+                        TextField("1", value: Binding(get: { item.qty ?? 1 }, set: { item.qty = $0 }), format: .number)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        Picker("Unit", selection: Binding(get: { item.unit ?? "" }, set: { item.unit = $0.isEmpty ? nil : $0 })) {
+                            ForEach(units, id: \.self) { Text($0.isEmpty ? "items" : $0) }
+                        }.labelsHidden().fixedSize()
                     }
                 }
                 if kind == .bills { TextField("Amount", value: $item.amount, format: .number).keyboardType(.decimalPad) }
@@ -567,6 +587,9 @@ struct SettingsView: View {
                 Section {
                     Row("Owner", h.ownerEmail)
                     Row("Members", "\(h.members.count)")
+                    Picker("Delete completed items after", selection: Binding(get: { h.cleanupDays ?? 180 }, set: { d in
+                        if let id = session.householdId { Firestore.firestore().collection("households").document(id).updateData(["cleanupDays": d]) }
+                    })) { ForEach(cleanupOptions, id: \.0) { Text($0.1).tag($0.0) } }
                     Row("Signed in as", session.user?.email ?? "")
                 }
             }

@@ -283,3 +283,4 @@ textarea { resize: vertical; }
 .stat span.chip { color: #fff; font-size: inherit; } .stat .chip svg { width: 17px; height: 17px; }
 .banner small { flex-basis: 100%; opacity: .85; font-size: 13px; } .banner { flex-wrap: wrap; }
 .suggest { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; } .suggest .btn { white-space: nowrap; }
+.qty { display: flex; gap: 8px; } .qty input { flex: 1; min-width: 0; } .qty select { width: auto; } .kv select { font: inherit; }

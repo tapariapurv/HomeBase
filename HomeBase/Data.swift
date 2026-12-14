@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import WidgetKit
+import UIKit
 import FirebaseAuth
 import FirebaseFirestore
 
@@ -16,17 +17,28 @@ struct Item: Codable, Identifiable, Hashable {
     var by: String? // creator uid, so push skips them
     var every: String? // repeat rule: "day" | "week" | "month"
     var aisle: String? // groceries only
+    var qty: Double?, unit: String? // groceries only; nil qty = 1
+    var byName: String?, doneBy: String?, doneAt: Date? // who added / last checked off
 
     /// Checking off a repeating item moves it to its next date instead of marking it done.
     var completed: Item {
         var i = self
         if !done, let e = every, let n = nextDate(date ?? .now, e) { i.date = n } else { i.done.toggle() }
+        if i.done || i.date != date { i.doneBy = Item.me; i.doneAt = .now } else { i.doneBy = nil; i.doneAt = nil }
         return i
     }
+    static var me: String? { Auth.auth().currentUser.map { $0.displayName ?? $0.email?.components(separatedBy: "@").first ?? "" } }
+    var qtyLabel: String? { unit.map { "\((qty ?? 1).formatted()) \($0)" } ?? (qty ?? 1 > 1 ? "×\((qty ?? 1).formatted())" : nil) }
 }
+
+let units = ["", "kg", "g", "lb", "L", "ml", "pack", "dozen"]
+let cleanupOptions = [(30, "1 month"), (90, "3 months"), (180, "6 months"), (365, "1 year"), (0, "Never")]
 
 final class Live: ObservableObject {
     @Published var items: [Item] = []
+    @Published var toast: String?
+    /// Days to keep completed items (household setting, 0 = forever).
+    static var keepDays = 180
     private let ref: CollectionReference
     private var reg: ListenerRegistration?
     init(_ hid: String, _ kind: Kind) {
@@ -36,6 +48,8 @@ final class Live: ObservableObject {
         #endif
         reg = ref.addSnapshotListener { [weak self] s, _ in
             let all = s?.documents.compactMap { try? $0.data(as: Item.self) } ?? []
+            let cut = Date.now.addingTimeInterval(-Double(Live.keepDays) * 86400)
+            if Live.keepDays > 0 { for i in all where i.done && (i.doneAt ?? i.createdAt) < cut { self?.delete(i) } }
             self?.items = kind.isNote
                 ? all.sorted { $0.createdAt > $1.createdAt }
                 : all.sorted { ($0.done ? 1 : 0, $0.date ?? .distantFuture, $0.createdAt) < ($1.done ? 1 : 0, $1.date ?? .distantFuture, $1.createdAt) }
@@ -51,7 +65,14 @@ final class Live: ObservableObject {
         }
         #endif
         if let id = item.id { try? ref.document(id).setData(from: item); return }
-        var i = item; i.by = Auth.auth().currentUser?.uid
+        if ref.collectionID == Kind.groceries.rawValue, var dup = items.first(where: { !$0.done && $0.title.lowercased() == item.title.lowercased() }) {
+            dup.qty = (dup.qty ?? 1) + 1; save(dup)
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            toast = "\(dup.title) is already on the list. Quantity now \(dup.qtyLabel ?? "")."
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in self?.toast = nil }
+            return
+        }
+        var i = item; i.by = Auth.auth().currentUser?.uid; i.byName = Item.me
         if ref.collectionID == Kind.groceries.rawValue, i.aisle == nil { i.aisle = guessAisle(i.title) }
         _ = try? ref.addDocument(from: i)
     }
@@ -103,9 +124,10 @@ final class Store: ObservableObject {
         var s = Snapshot()
         for d in [Date.now, .now.addingTimeInterval(86400)] { s.meals[dayKey(d)] = meals.days[dayKey(d)] }
         let start = Calendar.current.startOfDay(for: .now)
-        for (k, live) in lists where !k.isNote {
+        for (k, live) in lists where k != .notes {
             s.lists[k.rawValue] = live.items.filter { !$0.done && (k != .events || ($0.date ?? .now) >= start) }
-                .prefix(20).map { SnapItem(id: $0.id ?? "", title: $0.title, date: $0.date, amount: $0.amount) }
+                .prefix(20).map { SnapItem(id: $0.id ?? "", title: $0.title, date: $0.date, amount: $0.amount,
+                                           note: k == .vault ? $0.note : nil, tag: $0.qtyLabel ?? $0.every.map { _ in "↻" }) }
         }
         s.save()
         WidgetCenter.shared.reloadAllTimelines()

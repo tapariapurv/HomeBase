@@ -92,7 +92,7 @@ struct TodayView: View {
     func section(_ k: Kind) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(k.title, systemImage: k.icon).font(.caption.bold()).foregroundStyle(.secondary)
-            ForEach(snap.items(k).prefix(3)) { Text("• \($0.title)").font(.caption).lineLimit(1) }
+            ForEach(snap.items(k).prefix(3)) { Text("• \($0.line)").font(.caption).lineLimit(1) }
         }
     }
     var counts: some View {
@@ -132,7 +132,7 @@ struct ListView: View {
             ForEach(items.prefix(limit)) { i in
                 HStack {
                     Image(systemName: "circle").font(.caption2).foregroundStyle(.secondary)
-                    Text(i.title).font(.subheadline).lineLimit(1)
+                    Text(i.line).font(.subheadline).lineLimit(1)
                     Spacer(minLength: 0)
                     if let a = i.amount { Text(a, format: .currency(code: Locale.current.currency?.identifier ?? "USD")).font(.caption) }
                     else if let d = i.date, !family.small { Text(d, format: .dateTime.weekday().hour().minute()).font(.caption).foregroundStyle(.secondary) }

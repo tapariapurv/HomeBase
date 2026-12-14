@@ -36,7 +36,7 @@ import WatchConnectivity
     }
 }
 
-struct Household: Codable { var name: String; var ownerEmail: String; var joinCode: String; var members: [String] }
+struct Household: Codable { var name: String; var ownerEmail: String; var joinCode: String; var members: [String]; var cleanupDays: Int? }
 
 struct AppError: LocalizedError { let errorDescription: String? }
 
@@ -71,6 +71,7 @@ final class Session: ObservableObject {
                 if let hid {
                     hhReg = db.collection("households").document(hid).addSnapshotListener { [weak self] s, _ in
                         self?.household = try? s?.data(as: Household.self)
+                        Live.keepDays = self?.household?.cleanupDays ?? 180
                     }
                 }
             }
@@ -319,11 +320,10 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     static func apply(_ m: [String: Any]) async {
         guard let k = (m["kind"] as? String).flatMap(Kind.init(rawValue:)),
               let col = try? await Backend.household().collection(k.rawValue) else { return }
-        if let t = m["add"] as? String {
-            let item = Item(title: t, date: k.dateRequired ? .now : nil, by: Auth.auth().currentUser?.uid)
-            if let data = try? Firestore.Encoder().encode(item) { try? await col.document().setData(data) }
+        if let t = m["add"] as? String { try? await Backend.add(k, t) }
+        if let id = m["done"] as? String, let i = try? await col.document(id).getDocument().data(as: Item.self) {
+            try? col.document(id).setData(from: i.completed)
         }
-        if let id = m["done"] as? String { try? await col.document(id).updateData(["done": true]) }
     }
 }
 #endif

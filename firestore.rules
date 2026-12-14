@@ -19,7 +19,7 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.members == [request.auth.uid];
       allow update: if isMember(hid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'cleanupDays']);
       // Members join only via Cloud Functions (OTP); joinRequests are server-only.
       match /{col}/{doc} {
         allow read, write: if col != 'joinRequests' && isMember(hid);

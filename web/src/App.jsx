@@ -31,7 +31,13 @@ const REPEAT = { day: "Daily", week: "Weekly", month: "Monthly" };
 // Next occurrence after now, stepping from the current due date (same rule as iOS/Android).
 const nextDate = (ts, every) => { const d = ts?.toDate() ?? new Date(); do { every === "day" ? d.setDate(d.getDate() + 1) : every === "week" ? d.setDate(d.getDate() + 7) : d.setMonth(d.getMonth() + 1); } while (d <= Date.now()); return Timestamp.fromDate(d); };
 // Checking off a repeating item moves it to its next date instead of marking it done.
-const complete = (i) => (!i.done && REPEAT[i.every] ? { date: nextDate(i.date, i.every) } : { done: !i.done });
+// Who did it travels with the item (members can't read each other's profiles).
+const me = () => auth.currentUser.displayName || auth.currentUser.email.split("@")[0];
+const stamp = () => ({ doneBy: me(), doneAt: Timestamp.now() });
+const complete = (i) => (!i.done && REPEAT[i.every] ? { date: nextDate(i.date, i.every), ...stamp() } : i.done ? { done: false, doneBy: null, doneAt: null } : { done: true, ...stamp() });
+const UNITS = ["", "kg", "g", "lb", "L", "ml", "pack", "dozen"];
+const qtyLabel = (i) => (i.unit ? `${i.qty ?? 1} ${i.unit}` : i.qty > 1 ? `×${i.qty}` : null);
+const CLEANUP = [[30, "1 month"], [90, "3 months"], [180, "6 months"], [365, "1 year"], [0, "Never"]];
 const AISLES = { Produce: "apple banana onion tomato potato lettuce spinach carrot lemon lime garlic ginger fruit berr avocado cucumber pepper coriander cilantro mint grape orange mango", "Dairy & eggs": "milk egg cheese yogurt yoghurt butter cream paneer curd ghee", "Meat & fish": "chicken beef pork lamb mutton fish salmon shrimp prawn turkey bacon sausage", Bakery: "bread bagel bun roll croissant tortilla naan cake muffin", Pantry: "rice pasta flour sugar salt oil dal lentil bean cereal oat spice sauce honey jam coffee tea nut atta", Frozen: "frozen,ice cream,peas", Drinks: "juice soda water beer wine cola", Household: "soap detergent tissue toilet,paper towel,shampoo toothpaste,bin bag,trash bag,sponge foil battery bulb", Other: "" };
 const guessAisle = (t) => { t = t.toLowerCase(); return Object.keys(AISLES).find((a) => AISLES[a].split(/[ ,]/).some((w) => w && t.includes(w))) ?? "Other"; };
 const dateRequired = (k) => ["reminders", "events", "bills"].includes(k);
@@ -313,6 +319,12 @@ function Welcome({ house, owner, done }) {
 function Main({ hid }) {
   const [route, go] = useHash();
   const all = useAll(hid), house = useDoc(`households/${hid}`), meals = useMeals(hid);
+  const keep = house?.cleanupDays ?? 180;
+  useEffect(() => {
+    if (!house || !keep) return;
+    const cut = Date.now() - keep * 864e5;
+    for (const { k } of KINDS) for (const i of all[k]) if (i.done && ((i.doneAt ?? i.createdAt)?.toMillis() ?? Infinity) < cut) deleteDoc(doc(db, `households/${hid}/${k}`, i.id));
+  }, [house, keep, all]);
   const count = (k) => (checkable(k) ? open(all[k]).length : all[k].length);
   const Nav = ({ r, n, c, label, n2 }) => (
     <button className={`nav-item ${route === r ? "on" : ""}`} onClick={() => go(r)} aria-current={route === r ? "page" : undefined}>
@@ -339,7 +351,7 @@ function Main({ hid }) {
         {route === "meals" && <MealsPage hid={hid} meals={meals} />}
         {route === "lists" && <Lists count={count} go={go} />}
         {kind && <Items hid={hid} kind={route} items={all[route]} back={() => go("lists")} />}
-        {route === "home" && <Household house={house} />}
+        {route === "home" && <Household hid={hid} house={house} />}
       </main>
       <nav className="tabs">
         {[["today", "sun", "Today"], ["meals", "meal", "Meals"], ["lists", "grid", "Lists"], ["home", "home", "Home"]].map(([r, n, t]) => (
@@ -364,7 +376,7 @@ const isFresh = (i) => !SEEN.has(i.id) && (SEEN.add(i.id), (i.createdAt?.toMilli
 
 function Row({ hid, kind, i, onOpen }) {
   const overdue = i.date && !i.done && checkable(kind) && i.date.toMillis() < Date.now();
-  const meta = [REPEAT[i.every] && `↻ ${REPEAT[i.every]}`, i.date && when(i.date, kind), i.note].filter(Boolean).join(" · ");
+  const meta = [qtyLabel(i), REPEAT[i.every] && `↻ ${REPEAT[i.every]}`, i.date && when(i.date, kind), i.note, i.doneBy ? `✓ ${i.doneBy}` : i.byName && `+ ${i.byName}`].filter(Boolean).join(" · ");
   return (
     <div className={`row ${i.done ? "done" : ""} ${isFresh(i) ? "new" : ""}`}>
       {checkable(kind) && (
@@ -493,7 +505,18 @@ function Items({ hid, kind, items, back }) {
   const sorted = useMemo(() => [...items].sort((a, b) => (a.date?.toMillis() ?? Infinity) - (b.date?.toMillis() ?? Infinity)), [items]);
   const todo = checkable(kind) ? open(sorted) : sorted, done = sorted.filter((i) => i.done && checkable(kind));
   const fresh = () => ({ title: "", note: "", done: false, createdAt: Timestamp.now(), ...(dateRequired(kind) && { date: Timestamp.now() }) });
-  const add = (data) => addDoc(collection(db, col), { ...fresh(), by: auth.currentUser.uid, ...(kind === "groceries" && { aisle: guessAisle(data.title) }), ...data });
+  const [toast, setToast] = useState("");
+  const add = (data) => {
+    // Same grocery already open: bump its quantity instead of adding a duplicate.
+    const dup = kind === "groceries" && todo.find((i) => i.title.trim().toLowerCase() === data.title.trim().toLowerCase());
+    if (dup) {
+      const qty = (dup.qty ?? 1) + 1;
+      updateDoc(doc(db, col, dup.id), { qty });
+      setToast(`${dup.title} is already on the list. Quantity now ${qty}${dup.unit ? " " + dup.unit : ""}.`); setTimeout(() => setToast(""), 2600);
+      return;
+    }
+    return addDoc(collection(db, col), { ...fresh(), by: auth.currentUser.uid, byName: me(), ...(kind === "groceries" && { aisle: guessAisle(data.title) }), ...data });
+  };
   const save = ({ id, ...data }) => (id ? setDoc(doc(db, col, id), data) : add(data));
   const submitQuick = (e) => { e.preventDefault(); if (quick.trim()) add({ title: quick.trim() }); setQuick(""); };
   const unpaid = kind === "bills" && todo.reduce((s, i) => s + (i.amount ?? 0), 0);
@@ -509,6 +532,7 @@ function Items({ hid, kind, items, back }) {
       <button className="btn primary" onClick={() => setEdit(fresh())}><Icon n="plus" s={18} /><span className="d-only">New {x.one}</span></button>
     </Head>
     {(unpaid > 0 || month > 0) && <div className="banner" style={{ "--c": x.c }}><span>Unpaid total</span><b>{money(unpaid)}</b><small>This month {money(month)}</small></div>}
+    {toast && <div className="offline" role="status">{toast}</div>}
     {suggest.length > 0 && <div className="suggest">{suggest.map((t) => <button key={t} className="btn" onClick={() => add({ title: t })}>{t} again?</button>)}</div>}
     {!isNote(kind) && (
       <form className="quick" onSubmit={submitQuick}>
@@ -546,6 +570,8 @@ function Editor({ kind, item, close, save, remove }) {
           <input type="datetime-local" value={toLocalInput(it.date)} required={dateRequired(kind)} onChange={(e) => set("date", e.target.value ? Timestamp.fromDate(new Date(e.target.value)) : null)} /></label>}
         {repeats(kind) && <label className="field"><span>Repeat</span><select value={it.every ?? ""} onChange={(e) => setIt((x) => ({ ...x, every: e.target.value || null, date: x.date ?? (e.target.value ? Timestamp.now() : null) }))}><option value="">Never</option>{Object.entries(REPEAT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>}
         {kind === "groceries" && <label className="field"><span>Aisle</span><select value={it.aisle ?? guessAisle(it.title)} onChange={(e) => set("aisle", e.target.value)}>{Object.keys(AISLES).map((a) => <option key={a}>{a}</option>)}</select></label>}
+        {kind === "groceries" && <label className="field"><span>Quantity</span><div className="qty"><input type="number" min="0" step="any" inputMode="decimal" value={it.qty ?? 1} onChange={(e) => set("qty", e.target.value === "" ? null : Number(e.target.value))} />
+          <select value={it.unit ?? ""} onChange={(e) => set("unit", e.target.value || null)} aria-label="Unit">{UNITS.map((u) => <option key={u} value={u}>{u || "items"}</option>)}</select></div></label>}
         {kind === "bills" && <label className="field"><span>Amount</span><input type="number" step="0.01" inputMode="decimal" placeholder="0.00" value={it.amount ?? ""} onChange={(e) => set("amount", e.target.value === "" ? null : Number(e.target.value))} /></label>}
         <label className="field grow-field"><span>{isNote(kind) ? "Note" : "Notes"}</span><textarea rows={isNote(kind) ? 12 : 4} value={it.note} onChange={(e) => set("note", e.target.value)} /></label>
         <footer>
@@ -561,7 +587,7 @@ function Editor({ kind, item, close, save, remove }) {
 
 /* ---------- Household ---------- */
 
-function Household({ house }) {
+function Household({ hid, house }) {
   const [copied, setCopied] = useState(false);
   if (!house) return null;
   const text = `Join our HomeBase household with code ${house.joinCode}`;
@@ -582,6 +608,7 @@ function Household({ house }) {
         <div className="kv"><span>Owner</span><b>{house.ownerEmail}</b></div>
         <div className="kv"><span>Signed in as</span><b>{auth.currentUser.email}</b></div>
         <div className="kv"><span>Members</span><b>{house.members.length}</b></div>
+        <label className="kv"><span>Delete completed items after</span><select value={house.cleanupDays ?? 180} onChange={(e) => updateDoc(doc(db, `households/${hid}`), { cleanupDays: Number(e.target.value) })}>{CLEANUP.map(([d, t]) => <option key={d} value={d}>{t}</option>)}</select></label>
         <button className="btn ghost danger full" onClick={() => signOut(auth)}><Icon n="out" s={18} />Sign out</button>
       </section>
     </div>

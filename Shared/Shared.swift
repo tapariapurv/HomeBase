@@ -85,7 +85,11 @@ private let dayFmt: DateFormatter = {
 }()
 func dayKey(_ d: Date) -> String { dayFmt.string(from: d) }
 
-struct SnapItem: Codable, Hashable, Identifiable { var id: String; var title: String; var date: Date?; var amount: Double? }
+struct SnapItem: Codable, Hashable, Identifiable {
+    var id: String; var title: String; var date: Date?; var amount: Double?
+    var note: String? = nil, tag: String? = nil // tag: quantity ("2 kg") or "↻" for repeating
+    var line: String { tag.map { "\(title)  \($0)" } ?? title }
+}
 
 /// What widgets and the watch see: today/tomorrow meals and open items, written by the phone app.
 struct Snapshot: Codable {

@@ -55,7 +55,11 @@ enum Backend {
     }
     /// Local write, synced in the background: never waits on the network.
     static func add(_ kind: Kind, _ title: String, date: Date? = nil, amount: Double? = nil, note: String = "") async throws {
-        let item = Item(title: title, note: note, date: date ?? (kind.dateRequired ? .now : nil), amount: amount, by: Auth.auth().currentUser?.uid)
+        if kind == .groceries, let dup = try await find(kind, title), dup.item.title.lowercased() == title.lowercased() {
+            dup.ref.updateData(["qty": (dup.item.qty ?? 1) + 1], completion: nil); return
+        }
+        var item = Item(title: title, note: note, date: date ?? (kind.dateRequired ? .now : nil), amount: amount, by: Auth.auth().currentUser?.uid)
+        item.byName = Item.me
         try await household().collection(kind.rawValue).document().setData(Firestore.Encoder().encode(item), completion: nil)
     }
     static func find(_ kind: Kind, _ title: String) async throws -> (ref: DocumentReference, item: Item)? {
@@ -117,7 +121,7 @@ struct CompleteItemIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let match = try await Backend.find(kind, title)
         else { return .result(dialog: "I couldn't find \(title) in \(kind.title).") }
-        match.ref.updateData(["done": true], completion: nil)
+        try match.ref.setData(from: match.item.completed, completion: nil)
         return .result(dialog: "Checked off \(match.item.title).")
     }
 }
