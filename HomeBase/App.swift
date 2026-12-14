@@ -238,20 +238,25 @@ struct WelcomeView: View {
                         Text("Everything your household adds shows up here instantly, on all your devices, even offline.").foregroundStyle(.secondary)
                     }
                 }.tag(0)
+                page("checklist", Kind.groceries.color, "How it works") {
+                    Text("Type in the box at the top of any list to add. Add milk twice and the count goes up instead.").foregroundStyle(.secondary)
+                    Text("Tap an item to set a quantity in kg, packs or dozens, a due date, or make it repeat.").foregroundStyle(.secondary)
+                    Text("Tick it off and everyone sees who did it. Done items clear after 6 months; change that in Settings.").foregroundStyle(.secondary)
+                }.tag(1)
                 page("waveform", Kind.reminders.color, "Just ask Siri") {
                     Text("Try “Add milk to Groceries in HomeBase” or “What's for dinner in HomeBase”. Every action is also in the Shortcuts app.")
                         .foregroundStyle(.secondary)
                     SiriTipView(intent: AddItemIntent())
-                }.tag(1)
+                }.tag(2)
                 page("square.grid.2x2.fill", Kind.tasks.color, "At a glance") {
                     Text("Add HomeBase widgets to your Home and Lock Screen, and open it on Apple Watch to tick off groceries in the store.")
                         .foregroundStyle(.secondary)
-                }.tag(2)
+                }.tag(3)
             }
             .tabViewStyle(.page(indexDisplayMode: .always)).indexViewStyle(.page(backgroundDisplayMode: .always))
-            Button { step < 2 ? withAnimation { step += 1 } : finish() } label: { Text(step < 2 ? "Next" : "Start using HomeBase").frame(maxWidth: .infinity) }
+            Button { step < 3 ? withAnimation { step += 1 } : finish() } label: { Text(step < 3 ? "Next" : "Start using HomeBase").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal, 24)
-            Button("Skip", action: finish).frame(maxWidth: .infinity).opacity(step < 2 ? 1 : 0)
+            Button("Skip", action: finish).frame(maxWidth: .infinity).opacity(step < 3 ? 1 : 0)
         }
         .padding(.vertical, 24).presentationDetents([.large]).interactiveDismissDisabled()
     }

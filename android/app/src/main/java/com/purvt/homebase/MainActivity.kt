@@ -798,11 +798,13 @@ fun WelcomeDialog(s: Store, done: () -> Unit) {
     AlertDialog(onDismissRequest = {}, confirmButton = { Button({ shown = false; done() }) { Text("Start using HomeBase") } },
         title = { Text(if (owner) "${h["name"]} is ready" else "You're in") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (owner) {
                     Text("Invite the people you live with with this code:")
                     Text(h["joinCode"] as? String ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
                 }
+                Text("How it works", fontWeight = FontWeight.Bold)
+                Text("Type in the box at the top of any list to add. Add milk twice and the count goes up instead. Tap an item to set a quantity (kg, packs, dozens), a due date or a repeat. Tick it off and everyone sees who did it; done items clear after 6 months (change it under Household).")
                 Text("Say “Hey Google, open groceries on HomeBase”, long-press the app icon for shortcuts, share any text to HomeBase to add it to Groceries, and add the Today widget.")
                 Text("Samsung: Bixby Routines and Quick Commands can open any HomeBase shortcut.", color = MaterialTheme.colorScheme.outline)
             }

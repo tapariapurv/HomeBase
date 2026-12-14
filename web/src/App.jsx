@@ -221,11 +221,13 @@ function useOnline() {
 
 const PERKS = [
   ["meal", MEAL_C, "Meals, planned", "Set breakfast, lunch and dinner for the week. Everyone sees what's cooking."],
-  ["cart", K.groceries.c, "One grocery list", "Add it in the kitchen, tick it off in the store. Bought items tuck away."],
+  ["cart", K.groceries.c, "One grocery list", "Quantities in kg, packs or dozens. Add milk twice and it bumps the count instead of doubling up."],
   ["check", K.tasks.c, "Tasks & reminders", "Chores, errands and nudges with due times and push alerts for everyone."],
   ["card", K.bills.c, "Bills on time", "Amounts, due dates and an unpaid total so nothing slips."],
   ["cal", K.events.c, "Family calendar", "Practices, dinners and appointments in one shared week view."],
   ["note", K.notes.c, "Shared notes", "Wi-Fi passwords, gift ideas, paint colours. The stuff you always look for."],
+  ["home", K.tasks.c, "Who did what", "See who added each item and who ticked it off. Old done items clear themselves after 6 months, or when you choose."],
+  ["grid", K.events.c, "Widgets & Watch", "Glance at the list from your home screen or wrist, and check things off without opening the app."],
 ];
 const VOICE = [
   ["Siri & Shortcuts", "“Hey Siri, add milk to Groceries in HomeBase”"],
@@ -288,6 +290,11 @@ function Welcome({ house, owner, done }) {
         {navigator.share && <button className="btn" onClick={() => navigator.share({ text: `Join our HomeBase household with code ${house.joinCode}` })}><Icon n="share" s={18} />Share</button>}
       </div></>]
       : ["home", "var(--accent)", `Welcome to ${house.name}`, <p className="muted">You're in. Everything the household adds shows up here instantly, on all your devices.</p>],
+    ["check", K.groceries.c, "How it works", <ul className="lp-voice">
+      <li><b>Type and press Enter</b><span className="muted">The box at the top of every list adds an item. Add milk twice and the count goes up instead.</span></li>
+      <li><b>Tap an item to edit it</b><span className="muted">Set a quantity in kg, packs or dozens, a due date, or make it repeat.</span></li>
+      <li><b>Tick it off</b><span className="muted">Everyone sees who added it and who finished it. Done items clear after 6 months; change that under Household.</span></li>
+    </ul>],
     ["bell", K.reminders.c, "Stay in the loop", <>
       <p className="muted">Get a heads-up when someone adds a task, a reminder is due, or a bill needs paying.</p>
       {push === "granted" ? <p className="note-msg">Notifications are on.</p>
