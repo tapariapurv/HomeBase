@@ -54,3 +54,7 @@ iOS push needs an APNs key from a paid Apple Developer account. Add it under Fir
 ## Security
 
 The Firebase keys in this repo are client identifiers. They're meant to ship inside apps. Access to data is enforced by [`firestore.rules`](firestore.rules): you can only read and write your own household.
+
+## License
+
+[MIT](LICENSE)
